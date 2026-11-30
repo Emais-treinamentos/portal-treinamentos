@@ -109,7 +109,7 @@ const SelecaoPerfil = ({ valor, aoMudar }: { valor: OpcaoAcesso; aoMudar: (o: Op
 
 const ajudaCadastro = 'Liga o acesso ao cadastro da própria pessoa, para o calendário e o perfil dela. A equipe do gestor é escolhida mais abaixo.';
 
-// Pessoas escolhidas uma a uma. Com alguém escolhido, os departamentos deixam de valer para a equipe.
+// Equipe do gestor: só as pessoas marcadas aqui, conforme o organograma.
 function EscolherEquipe({ marcados, aoMudar }: { marcados: string[]; aoMudar: (ids: string[]) => void }) {
   const cols = useDados(async () => (await supabase.from('colaboradores').select('id, nome, ativo, departamento_id').order('nome')).data ?? []);
   const deps = useDados(async () => (await supabase.from('departamentos').select('id, nome')).data ?? []);
@@ -123,7 +123,7 @@ function EscolherEquipe({ marcados, aoMudar }: { marcados: string[]; aoMudar: (i
   return (
     <fieldset className="campo-grupo">
       <legend>Colaboradores da equipe ({marcados.length} {marcados.length === 1 ? 'escolhido' : 'escolhidos'})</legend>
-      <p className="apoio">Com alguém marcado aqui, o gestor vê só estas pessoas, de qualquer departamento. Sem ninguém marcado, ele vê todos dos departamentos acima.</p>
+      <p className="apoio">O gestor vê só as pessoas marcadas aqui, conforme o organograma. Sem ninguém marcado, a equipe dele fica vazia.</p>
       <label className="campo"><span className="sr">Buscar colaborador</span><input type="search" placeholder="Buscar por nome ou departamento" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} /></label>
       <div className="lista-marcar">
         {lista.map((c) => <label className="opcao" key={c.id}><input type="checkbox" checked={marcados.includes(c.id)} onChange={(e) => aoMudar(e.target.checked ? [...marcados, c.id] : marcados.filter((x) => x !== c.id))} /><span>{c.nome}{!c.ativo && ' (inativo)'}<small className="apoio"> {nomeDep(c.departamento_id)}</small></span></label>)}
@@ -180,7 +180,6 @@ function EscolherTreinamentos({ usuarioId, marcados, pessoas, aoMudar }: { usuar
 }
 
 function EditarAcesso({ u, pessoas, colaboradores, aoFechar, aoSalvar }: { u: Acesso; pessoas: PessoaAcesso[]; colaboradores: { id: string; nome: string; ativo: boolean }[]; aoFechar: () => void; aoSalvar: () => void }) {
-  const deps = useDados(async () => (await supabase.from('departamentos').select('id, nome, ativo').order('nome')).data ?? []);
   const atuais = useDados(async () => (await supabase.from('usuarios_departamentos').select('departamento_id').eq('usuario_id', u.id)).data ?? []);
   const equipeAtual = useDados(async () => (await supabase.from('usuarios_colaboradores').select('colaborador_id').eq('usuario_id', u.id)).data ?? []);
   const [equipe, setEquipe] = useState<string[] | null>(null);
@@ -188,7 +187,7 @@ function EditarAcesso({ u, pessoas, colaboradores, aoFechar, aoSalvar }: { u: Ac
   const treinosAtuais = useDados(async () => (await supabase.from('instrutores_treinamento').select('treinamento_id, substituto_id').eq('usuario_id', u.id)).data ?? []);
   const [treinos, setTreinos] = useState<Vinculo[] | null>(null);
   const treinosMarcados = treinos ?? ((treinosAtuais.dados ?? []) as Vinculo[]);
-  const [nome, setNome] = useState(u.nome); const [email, setEmail] = useState(u.email); const [opcao, setOpcao] = useState<OpcaoAcesso>(opcaoDe(u.perfil, u.tambem_instrutor)); const perfil = perfilDa(opcao); const [col, setCol] = useState(u.colaborador_id ?? ''); const [sel, setSel] = useState<string[] | null>(null);
+  const [nome, setNome] = useState(u.nome); const [email, setEmail] = useState(u.email); const [opcao, setOpcao] = useState<OpcaoAcesso>(opcaoDe(u.perfil, u.tambem_instrutor)); const perfil = perfilDa(opcao); const [col, setCol] = useState(u.colaborador_id ?? ''); const [sel] = useState<string[] | null>(null);
   const marcados = sel ?? (atuais.dados ?? []).map((d) => d.departamento_id as string);
   const opcoes = colaboradores.filter((c) => c.ativo || c.id === u.colaborador_id);
   return (
@@ -199,7 +198,6 @@ function EditarAcesso({ u, pessoas, colaboradores, aoFechar, aoSalvar }: { u: Ac
       <SelecaoPerfil valor={opcao} aoMudar={setOpcao} />
       <Campo rotulo="Cadastro desta pessoa"><select value={col} onChange={(e) => setCol(e.target.value)}><option value="">Sem vínculo</option>{opcoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></Campo>
       <p className="apoio">{ajudaCadastro}</p>
-      {perfil === 'gestor' && <fieldset className="campo-grupo"><legend>Departamentos</legend><p className="apoio">Vale só quando nenhum colaborador é escolhido na equipe abaixo. Nesse caso, quem entrar nestes departamentos aparece para o gestor sozinho.</p><div className="lista-marcar">{(deps.dados ?? []).filter((d) => d.ativo || marcados.includes(d.id)).map((d) => <label className="opcao" key={d.id}><input type="checkbox" checked={marcados.includes(d.id)} onChange={(e) => setSel(e.target.checked ? [...marcados, d.id] : marcados.filter((x) => x !== d.id))} />{d.nome}</label>)}</div></fieldset>}
       {perfil === 'gestor' && <EscolherEquipe marcados={equipeMarcada} aoMudar={setEquipe} />}
       {aplicaTreinamentos(opcao) && <EscolherTreinamentos usuarioId={u.id} marcados={treinosMarcados} pessoas={pessoas} aoMudar={setTreinos} />}
     </FormDialogo>
@@ -208,8 +206,7 @@ function EditarAcesso({ u, pessoas, colaboradores, aoFechar, aoSalvar }: { u: Ac
 
 function NovoAcesso({ pessoas, aoFechar, aoCriar }: { pessoas: PessoaAcesso[]; aoFechar: () => void; aoCriar: (texto: string) => void }) {
   const cols = useDados(async () => (await supabase.from('colaboradores').select('id, nome, email').eq('ativo', true).order('nome')).data ?? []);
-  const deps = useDados(async () => (await supabase.from('departamentos').select('id, nome').eq('ativo', true).order('nome')).data ?? []);
-  const [nome, setNome] = useState(''); const [email, setEmail] = useState(''); const [opcao, setOpcao] = useState<OpcaoAcesso>('colaborador'); const perfil = perfilDa(opcao); const [col, setCol] = useState(''); const [sel, setSel] = useState<string[]>([]); const [equipe, setEquipe] = useState<string[]>([]); const [treinos, setTreinos] = useState<Vinculo[]>([]); const [mandar, setMandar] = useState(true);
+  const [nome, setNome] = useState(''); const [email, setEmail] = useState(''); const [opcao, setOpcao] = useState<OpcaoAcesso>('colaborador'); const perfil = perfilDa(opcao); const [col, setCol] = useState(''); const [sel] = useState<string[]>([]); const [equipe, setEquipe] = useState<string[]>([]); const [treinos, setTreinos] = useState<Vinculo[]>([]); const [mandar, setMandar] = useState(true);
   return (
     <FormDialogo titulo="Novo acesso" rotulo="Criar acesso" aoFechar={aoFechar} aoEnviar={async () => { await chamar({ acao: 'criar', nome, email, perfil, tambem_instrutor: opcao !== 'admin', colaborador_id: col || null, departamentos: sel, equipe, treinamentos: aplicaTreinamentos(opcao) ? treinos : [] }); let texto = 'Acesso criado. Envie o e-mail de acesso quando quiser, pela lista.';
         if (mandar) { const { data: u } = await supabase.from('usuarios').select('id').eq('email', email.trim().toLowerCase()).maybeSingle(); if (u) { await rpc('enviar_email_acesso', { p_usuarios: [u.id] }); texto = 'Acesso criado. O e-mail de acesso entrou na fila e sai na próxima rodada do n8n.'; } }
@@ -220,7 +217,6 @@ function NovoAcesso({ pessoas, aoFechar, aoCriar }: { pessoas: PessoaAcesso[]; a
       <Campo rotulo="E-mail"><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Campo>
       <SelecaoPerfil valor={opcao} aoMudar={setOpcao} />
       <label className="opcao"><input type="checkbox" checked={mandar} onChange={(e) => setMandar(e.target.checked)} />Enviar o e-mail de acesso ao criar</label>
-      {perfil === 'gestor' && <fieldset className="campo-grupo"><legend>Departamentos</legend><p className="apoio">Vale só quando nenhum colaborador é escolhido na equipe abaixo. Nesse caso, quem entrar nestes departamentos aparece para o gestor sozinho.</p><div className="lista-marcar">{(deps.dados ?? []).map((d) => <label className="opcao" key={d.id}><input type="checkbox" checked={sel.includes(d.id)} onChange={(e) => setSel(e.target.checked ? [...sel, d.id] : sel.filter((x) => x !== d.id))} />{d.nome}</label>)}</div></fieldset>}
       {perfil === 'gestor' && <EscolherEquipe marcados={equipe} aoMudar={setEquipe} />}
       {aplicaTreinamentos(opcao) && <EscolherTreinamentos marcados={treinos} pessoas={pessoas} aoMudar={setTreinos} />}
     </FormDialogo>

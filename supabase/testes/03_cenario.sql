@@ -46,7 +46,7 @@ select teste.falha('colaborador não cria turma', $q$select criar_turma((select 
 select teste.falha('colaborador não grava presença direto', $q$update turma_participantes set situacao='presente'$q$);
 select teste.ok('painel do colaborador só com ele', (select count(*) from painel_colaboradores()) = 1);
 select teste.como('gestor.teste@example.com');
-select teste.ok('gestor vê só a área e si', (select count(*) from colaboradores) = (select count(*) from painel_colaboradores()) and (select count(distinct departamento) from painel_colaboradores()) = 1);
+select teste.ok('gestor sem vínculo só se vê', (select count(*) from colaboradores) = 1 and (select count(*) from painel_colaboradores()) = 1);
 select teste.falha('gestor não lê fila', 'select fila_inicio()');
 select teste.como('seguranca.teste@example.com');
 select teste.ok('técnico de segurança entra como instrutor e só se vê', (select count(*) from colaboradores) = 1);
@@ -361,7 +361,7 @@ begin
   execute 'reset role';
   delete from departamentos where id = v_vazio;
 end $x$;
--- Equipe do gestor: pessoas escolhidas uma a uma; sem escolha, vale o departamento
+-- Equipe do gestor: só as pessoas vinculadas a ele
 do $x$
 declare v_fora uuid; v_gestor uuid; v_outra uuid; v_dep uuid;
 begin
@@ -391,7 +391,7 @@ begin
   update usuarios set perfil = 'gestor' where id = v_gestor;
   delete from usuarios_colaboradores where usuario_id = v_gestor;
   perform teste.como('gestor.teste@example.com');
-  perform teste.ok('sem equipe escolhida, volta a valer o departamento', exists (select 1 from colaboradores where departamento_id = v_dep and id is distinct from app.meu_colaborador()));
+  perform teste.ok('sem vínculo, o gestor não vê o departamento', not exists (select 1 from colaboradores where departamento_id = v_dep and id is distinct from app.meu_colaborador()));
   execute 'reset role';
 end $x$;
 -- Avisos ao colaborador
