@@ -670,3 +670,29 @@ begin
   execute 'reset role';
   delete from turmas where id = v_t;
 end $x$;
+
+-- Troca de e-mail: convites reenviados só quando Gente e Gestão confirma
+do $x$
+declare v_c uuid; v_t uuid; v_tr uuid; v_antigo text; v_r jsonb;
+begin
+  execute 'reset role';
+  select id, email into v_c, v_antigo from colaboradores where nome = 'Clara Teste';
+  select id into v_tr from treinamentos where ativo order by nome desc limit 1;
+  insert into turmas (treinamento_id, status, data, hora_inicio, hora_opcao_1, sala, instrutor_email, convite_enviado_em) values (v_tr, 'convite_enviado', app.hoje() + 4, '14:00', '14:00', 'Time Forte', 'outro.instrutor@example.com', now()) returning id into v_t;
+  insert into turma_participantes (turma_id, colaborador_id, cargo_na_data_id, origem) select v_t, v_c, cargo_id, 'manual' from colaboradores where id = v_c;
+  update colaboradores set email = 'novo.email@example.com' where id = v_c;
+  perform teste.ok('troca de e-mail: nada sai sem confirmar', not exists (select 1 from notificacoes where turma_id = v_t and destinatario = 'novo.email@example.com'));
+  perform teste.como('gestao.teste@example.com');
+  v_r := convites_para_reenviar(v_c);
+  perform teste.ok('troca de e-mail: lista a turma agendada', exists (select 1 from jsonb_array_elements(v_r) x where (x->>'turma_id')::uuid = v_t));
+  perform teste.ok('troca de e-mail: reenvia ao confirmar', reenviar_convites(v_c, v_antigo) >= 1);
+  execute 'reset role';
+  perform teste.ok('troca de e-mail: convocação para o e-mail novo', exists (select 1 from notificacoes where turma_id = v_t and destinatario = 'novo.email@example.com' and tipo = 'convocacao_colaborador' and status = 'pendente'));
+  perform teste.ok('troca de e-mail: fila do e-mail antigo cancelada', not exists (select 1 from notificacoes where turma_id = v_t and destinatario = lower(v_antigo) and status = 'pendente'));
+  perform teste.ok('troca de e-mail: instrutor não recebe', not exists (select 1 from notificacoes where turma_id = v_t and destinatario = 'outro.instrutor@example.com'));
+  perform teste.como('gestao.teste@example.com');
+  perform teste.ok('troca de e-mail: repetir não duplica', reenviar_convites(v_c, v_antigo) = 0);
+  execute 'reset role';
+  update colaboradores set email = v_antigo where id = v_c;
+  delete from turmas where id = v_t;
+end $x$;

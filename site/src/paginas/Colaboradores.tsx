@@ -4,7 +4,7 @@ import { Pagina, Mensagem } from '../componentes/Pagina';
 import { Carregando } from '../componentes/Carregando';
 import { Dialogo } from '../componentes/Dialogo';
 import { Campo, Farol, FormDialogo, SeloSituacao } from '../componentes/Pecas';
-import { dataBR, nomesAcao, rpc, textoErro, useDados, type SituacaoColaborador } from '../lib/api';
+import { dataBR, hora, nomesAcao, rpc, textoErro, useDados, type SituacaoColaborador } from '../lib/api';
 import { gerarF109, gerarGrade, gerarTermoDispensa } from '../lib/documentos';
 import { supabase } from '../lib/supabase';
 import { useSessao } from '../lib/sessao';
@@ -66,6 +66,7 @@ export function CadastroColaboradores() {
   const [dep, setDep] = useState('');
   const [acao, setAcao] = useState<{ id: string; tipo: 'editar' | 'mover' | 'historico' } | null>(null);
   const [novo, setNovo] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
   const dias = janela.dados ?? 30;
   const inativos = aba === 'inativos';
   // Admissão futura também conta como recente: é quem está entrando.
@@ -85,6 +86,7 @@ export function CadastroColaboradores() {
   return (
     <>
       {lista.erro && <Mensagem tipo="erro">{lista.erro}</Mensagem>}
+      {aviso && <Mensagem tipo="ok" aoFechar={() => setAviso(null)}>{aviso}</Mensagem>}
       {lista.carregando && !lista.dados && <Carregando />}
       <div className="filtros cadastro-topo">
         <Campo rotulo="Buscar"><input type="search" placeholder="Nome ou cargo" value={busca} onChange={(e) => setBusca(e.target.value)} /></Campo>
@@ -114,17 +116,17 @@ export function CadastroColaboradores() {
           </tbody>
         </table>
       </div>
-      {acao && <AcaoColaborador key={acao.id + acao.tipo} {...acao} aoFechar={fechar} />}
+      {acao && <AcaoColaborador key={acao.id + acao.tipo} {...acao} aoFechar={fechar} aoAvisar={setAviso} />}
       {novo && <EditarColaborador aoFechar={() => setNovo(false)} aoSalvar={() => { void lista.recarregar(); void emails.recarregar(); }} />}
     </>
   );
 }
 
-function AcaoColaborador({ id, tipo, aoFechar }: { id: string; tipo: 'editar' | 'mover' | 'historico'; aoFechar: () => void }) {
+function AcaoColaborador({ id, tipo, aoFechar, aoAvisar }: { id: string; tipo: 'editar' | 'mover' | 'historico'; aoFechar: () => void; aoAvisar: (msg: string | null) => void }) {
   const d = useDados(() => rpc<SituacaoColaborador>('situacao_colaborador', { p_colaborador: id }), [id]);
   const s = d.dados;
   if (!s) return d.erro ? <Mensagem tipo="erro">{d.erro}</Mensagem> : null;
-  if (tipo === 'editar') return <EditarColaborador atual={s} aoFechar={aoFechar} aoSalvar={() => undefined} />;
+  if (tipo === 'editar') return <EditarColaborador atual={s} aoFechar={aoFechar} aoSalvar={(msg) => aoAvisar(msg ?? null)} />;
   if (tipo === 'mover') return <Mover s={s} aoFechar={aoFechar} aoSalvar={() => undefined} />;
   return (
     <Dialogo aberto titulo={`Histórico de cargos: ${s.colaborador.nome}`} aoFechar={aoFechar}>
@@ -138,6 +140,7 @@ function Prontuario({ id, admin }: { id: string; admin: boolean }) {
   const d = useDados(() => rpc<SituacaoColaborador>('situacao_colaborador', { p_colaborador: id }), [id]);
   const [erro, setErro] = useState<string | null>(null);
   const [janela, setJanela] = useState<'editar' | 'mover' | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
   const s = d.dados;
   if (!s) return d.erro ? <Mensagem tipo="erro">{d.erro}</Mensagem> : <Carregando />;
   const doc = async (f: () => Promise<void>) => { setErro(null); try { await f(); } catch (e) { setErro(textoErro(e)); } };
@@ -154,6 +157,7 @@ function Prontuario({ id, admin }: { id: string; admin: boolean }) {
         </dl>
       </div>
       {erro && <p className="aviso aviso-erro" role="alert">{erro}</p>}
+      {aviso && <p className="aviso aviso-ok" role="status">{aviso}</p>}
       <div className="linha-acoes">
         <button className="botao botao-secundario" type="button" onClick={() => void doc(() => gerarF109(s))}>F.109</button>
         <button className="botao botao-secundario" type="button" onClick={() => void doc(() => gerarGrade(s))}>Grade de treinamentos</button>
@@ -178,7 +182,7 @@ function Prontuario({ id, admin }: { id: string; admin: boolean }) {
           {s.movimentacoes.map((m, i) => <div className="pessoa" key={i}><span>{m.cargo}<small>{m.tipo}</small></span><small>{dataBR(m.data_inicio)}{m.data_fim ? ` a ${dataBR(m.data_fim)}` : ' até hoje'}</small></div>)}
         </section>
       )}
-      {janela === 'editar' && <EditarColaborador atual={s} aoFechar={() => setJanela(null)} aoSalvar={() => void d.recarregar()} />}
+      {janela === 'editar' && <EditarColaborador atual={s} aoFechar={() => setJanela(null)} aoSalvar={(msg) => { setAviso(msg ?? null); void d.recarregar(); }} />}
       {janela === 'mover' && <Mover s={s} aoFechar={() => setJanela(null)} aoSalvar={() => void d.recarregar()} />}
     </div>
   );
@@ -186,18 +190,42 @@ function Prontuario({ id, admin }: { id: string; admin: boolean }) {
 
 const useCargos = () => useDados(async () => (await supabase.from('cargos').select('id, nome, departamentos(nome)').eq('ativo', true).order('nome')).data ?? []);
 
-function EditarColaborador({ atual, aoFechar, aoSalvar }: { atual?: SituacaoColaborador; aoFechar: () => void; aoSalvar: () => void }) {
+type ConviteAgendado = { turma_id: string; treinamento: string; data: string; hora: string | null; sala: string | null };
+
+function EditarColaborador({ atual, aoFechar, aoSalvar }: { atual?: SituacaoColaborador; aoFechar: () => void; aoSalvar: (msg?: string) => void }) {
   const cargos = useCargos();
   const c = atual?.colaborador;
   const [nome, setNome] = useState(c?.nome ?? ''); const [email, setEmail] = useState(c?.email ?? ''); const [cargo, setCargo] = useState(c?.cargo_id ?? '');
   const [adm, setAdm] = useState(c?.data_admissao ?? ''); const [ativo, setAtivo] = useState(c?.ativo ?? true);
+  const [reenviar, setReenviar] = useState(false);
+  // Turmas já agendadas da pessoa: se o e-mail mudar, Gente e Gestão decide se os convites saem de novo.
+  const convites = useDados(() => (c ? rpc<ConviteAgendado[]>('convites_para_reenviar', { p_colaborador: c.id }) : Promise.resolve([] as ConviteAgendado[])), [c?.id]);
+  const norm = (x?: string | null) => (x ?? '').trim().toLowerCase();
+  const trocouEmail = !!c && norm(email) !== norm(c.email) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
+  const lista = convites.dados ?? [];
+  const perguntar = trocouEmail && ativo && lista.length > 0;
+  async function salvar() {
+    await rpc('salvar_colaborador', { p_id: c?.id ?? null, p_nome: nome, p_email: email, p_cargo: cargo, p_data_admissao: adm || null, p_ativo: ativo });
+    if (perguntar && reenviar && c) {
+      const n = await rpc<number>('reenviar_convites', { p_colaborador: c.id, p_email_anterior: c.email ?? null });
+      aoSalvar(`Cadastro salvo. ${n} convite${n === 1 ? '' : 's'} na fila para o novo e-mail.`);
+    } else aoSalvar(trocouEmail && lista.length ? 'Cadastro salvo. Os convites não foram reenviados.' : undefined);
+  }
   return (
-    <FormDialogo titulo={c ? 'Editar cadastro' : 'Novo colaborador'} rotulo="Salvar" aoFechar={aoFechar} aoEnviar={async () => { await rpc('salvar_colaborador', { p_id: c?.id ?? null, p_nome: nome, p_email: email, p_cargo: cargo, p_data_admissao: adm || null, p_ativo: ativo }); aoSalvar(); }}>
+    <FormDialogo titulo={c ? 'Editar cadastro' : 'Novo colaborador'} rotulo="Salvar" aoFechar={aoFechar} aoEnviar={salvar}>
       <Campo rotulo="Nome"><input required value={nome} onChange={(e) => setNome(e.target.value)} /></Campo>
       <Campo rotulo="E-mail"><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Campo>
       {!c && <Campo rotulo="Cargo"><select required value={cargo} onChange={(e) => setCargo(e.target.value)}><option value="">Escolha</option>{(cargos.dados ?? []).map((g) => <option key={g.id} value={g.id}>{g.nome}</option>)}</select></Campo>}
       <Campo rotulo="Data de admissão"><input type="date" required value={adm} onChange={(e) => setAdm(e.target.value)} /></Campo>
       {c && <label className="opcao"><input type="checkbox" checked={ativo} onChange={(e) => setAtivo(e.target.checked)} />Ativo</label>}
+      {perguntar && (
+        <fieldset className="campo-grupo reenvio-convites"><legend>E-mail alterado</legend>
+          <p className="apoio">{c!.nome.split(' ')[0]} tem {lista.length} turma{lista.length > 1 ? 's' : ''} agendada{lista.length > 1 ? 's' : ''}. Os convites foram para o e-mail anterior.</p>
+          <ul>{lista.map((t) => <li key={t.turma_id}>{t.treinamento}: {dataBR(t.data)}{t.hora ? ` às ${hora(t.hora)}` : ''}</li>)}</ul>
+          <label className="opcao"><input type="checkbox" checked={reenviar} onChange={(e) => setReenviar(e.target.checked)} />Quero que os convites sejam enviados de novo para o novo e-mail</label>
+          <p className="apoio">Os instrutores não recebem nada. Turmas no Teams têm o convite do Outlook atualizado.</p>
+        </fieldset>
+      )}
     </FormDialogo>
   );
 }
