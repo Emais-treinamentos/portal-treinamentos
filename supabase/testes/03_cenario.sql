@@ -612,3 +612,40 @@ begin
 end $x$;
 select teste.ok('nenhum participante sem pessoa', not exists (select 1 from turma_participantes where colaborador_id is null));
 select teste.ok('histórico registrado', (select count(*) from eventos) > 0);
+
+-- Reciclagem: turmas abertas que já atendem a pessoa entram de uma vez; o resto fica para planejar
+do $x$
+declare v_p uuid; v_a uuid; v_b uuid; v_t uuid; v_t2 uuid; v_r jsonb; v_n integer;
+begin
+  execute 'reset role';
+  select id into v_p from colaboradores where nome = 'Paula Teste';
+  select m.treinamento_id into v_a from colaboradores c, matriz_vigente_em(c.cargo_id, app.hoje()) m where c.id = v_p order by m.treinamento_id limit 1;
+  select m.treinamento_id into v_b from colaboradores c, matriz_vigente_em(c.cargo_id, app.hoje()) m where c.id = v_p and m.treinamento_id <> v_a order by m.treinamento_id limit 1;
+  delete from turma_participantes where colaborador_id = v_p and turma_id in (select id from turmas where treinamento_id in (v_a, v_b));
+  update turmas set status = 'cancelada' where treinamento_id in (v_a, v_b) and status in ('pendente', 'aguardando_instrutor', 'agenda_confirmada', 'precisa_replanejar', 'convite_enviado');
+  insert into turmas (treinamento_id, status, data, hora_inicio, hora_opcao_1, sala, instrutor_email, convite_enviado_em) values (v_a, 'convite_enviado', app.hoje() + 5, '09:00', '09:00', 'Time Forte', 'outro.instrutor@example.com', now()) returning id into v_t;
+  insert into turmas (treinamento_id, status, data, hora_inicio, hora_opcao_1, sala, instrutor_email, convite_enviado_em) values (v_a, 'convite_enviado', app.hoje() + 9, '09:00', '09:00', 'Time Forte', 'outro.instrutor@example.com', now()) returning id into v_t2;
+  perform teste.como('gestao.teste@example.com');
+  perform confirmar_reciclagem(v_p, 'promocao_vertical', 'parcial', array[v_a, v_b]);
+  v_r := turmas_para_reciclagem(v_p);
+  perform teste.ok('reciclagem: mostra as turmas abertas do treinamento', (select count(*) from jsonb_array_elements(v_r->'turmas') x where (x->>'treinamento_id')::uuid = v_a) = 2);
+  perform teste.ok('reciclagem: só a primeira vem marcada', exists (select 1 from jsonb_array_elements(v_r->'turmas') x where (x->>'turma_id')::uuid = v_t and (x->>'primeira')::boolean)
+    and exists (select 1 from jsonb_array_elements(v_r->'turmas') x where (x->>'turma_id')::uuid = v_t2 and not (x->>'primeira')::boolean));
+  perform teste.ok('reciclagem: sem turma fica listado', jsonb_array_length(v_r->'sem_turma') = 1);
+  perform teste.falha('reciclagem: duas turmas do mesmo treinamento', format('select incluir_em_turmas(%L, array[%L, %L]::uuid[])', v_p, v_t, v_t2));
+  execute 'reset role';
+  select count(*) into v_n from notificacoes where turma_id = v_t;
+  perform teste.como('gestao.teste@example.com');
+  perform teste.ok('reciclagem: inclui em lote', incluir_em_turmas(v_p, array[v_t]) = 1);
+  perform teste.ok('reciclagem: pessoa convocada', exists (select 1 from turma_participantes where turma_id = v_t and colaborador_id = v_p and situacao = 'convocado' and origem = 'manual'));
+  execute 'reset role';
+  perform teste.ok('reciclagem: instrutor não é avisado', not exists (select 1 from notificacoes where turma_id = v_t and destinatario = 'outro.instrutor@example.com'));
+  perform teste.como('gestao.teste@example.com');
+  v_r := turmas_para_reciclagem(v_p);
+  perform teste.ok('reciclagem: incluída sai da lista e aparece como incluída', jsonb_array_length(v_r->'turmas') = 0 and jsonb_array_length(v_r->'ja_incluido') = 1);
+  perform teste.ok('reciclagem: planejamento fica só com o que não tem turma', not exists (select 1 from a_planejar() a, jsonb_array_elements(a.pessoas) e where a.treinamento_id = v_a and (e->>'colaborador_id')::uuid = v_p)
+    and exists (select 1 from a_planejar() a, jsonb_array_elements(a.pessoas) e where a.treinamento_id = v_b and (e->>'colaborador_id')::uuid = v_p));
+  perform confirmar_reciclagem(v_p, 'promocao_vertical', 'dispensa');
+  execute 'reset role';
+  delete from turmas where id in (v_t, v_t2);
+end $x$;
