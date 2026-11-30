@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useSessao, nomesPerfil } from '../lib/sessao';
 import { rpc, useDados } from '../lib/api';
 import { Icone, Rosto, type NomeIcone } from './Pecas';
@@ -29,12 +29,40 @@ function ContadorNotificacoes() {
   return n ? <span className="contador" aria-label={`${n} notificação(ões)`}>{n}</span> : null;
 }
 
+// Pendências por aba, no mesmo critério de cada tela. Recontadas ao trocar de tela, após uma ação e a cada 2 minutos.
+const chaveDaAba: Record<string, string> = {
+  '/planejar': 'planejar', '/formalizar': 'formalizar', '/acompanhar': 'acompanhar', '/lista-presenca': 'lista_presenca',
+  '/eficacia': 'eficacia', '/reciclagem': 'reciclagem', '/agenda': 'agenda', '/presenca': 'presenca',
+};
+const textoDaAba: Record<string, string> = {
+  planejar: 'treinamento(s) a planejar', formalizar: 'turma(s) aguardando instrutor ou formalização', acompanhar: 'turma(s) sem presença registrada',
+  lista_presenca: 'assinatura(s) pendente(s)', eficacia: 'avaliação(ões) de eficácia a fazer', reciclagem: 'movimentação(ões) a classificar',
+  agenda: 'agenda(s) para confirmar', presenca: 'presença(s) a registrar',
+};
+function usePendenciasMenu(perfil: string | null) {
+  const local = useLocation();
+  const d = useDados(() => (perfil ? rpc<Record<string, number>>('contar_pendencias_menu', { p_perfil: perfil }) : Promise.resolve({} as Record<string, number>)), [perfil]);
+  const { recarregar } = d;
+  useEffect(() => { void recarregar(); }, [local.pathname, recarregar]);
+  useEffect(() => {
+    const f = () => void recarregar();
+    window.addEventListener('notificacoes-mudaram', f);
+    const t = window.setInterval(f, 120000);
+    return () => { window.removeEventListener('notificacoes-mudaram', f); window.clearInterval(t); };
+  }, [recarregar]);
+  return d.dados ?? {};
+}
+function ContadorAba({ chave, n }: { chave?: string; n?: number }) {
+  return chave && n ? <span className="contador" aria-label={`${n} ${textoDaAba[chave]}`} title={`${n} ${textoDaAba[chave]}`}>{n}</span> : null;
+}
+
 export function Topo() {
   const { usuario, perfilAtivo, opcoesPerfil, escolherPerfil, sair } = useSessao();
   const navegar = useNavigate();
   const p = perfilAtivo;
   const admin = p === 'admin';
   const instrutor = p === 'instrutor';
+  const pendencias = usePendenciasMenu(p);
   const itens: [string, string, NomeIcone, boolean][] = [
     ['/', 'Dashboard', 'inicio', admin],
     ['/notificacoes', 'Notificações', 'sino', admin],
@@ -63,7 +91,7 @@ export function Topo() {
       </div>
       <nav className="menu" aria-label="Seções do portal">
         {itens.filter((i) => i[3]).map(([para, rotulo, icone]) => (
-          <NavLink key={rotulo} to={para} end={para === '/'}><Icone nome={icone} />{rotulo}{para === '/meu-perfil' && <AvisoAvaliacoes />}{para === '/notificacoes' && <ContadorNotificacoes />}</NavLink>
+          <NavLink key={rotulo} to={para} end={para === '/'}><Icone nome={icone} /><span className="menu-rotulo">{rotulo}</span>{para === '/meu-perfil' && <AvisoAvaliacoes />}{para === '/notificacoes' && <ContadorNotificacoes />}<ContadorAba chave={chaveDaAba[para]} n={pendencias[chaveDaAba[para]]} /></NavLink>
         ))}
         {admin && <hr className="menu-divisao" />}
         {admin && apoio.map(([para, rotulo, icone]) => <NavLink key={rotulo} to={para}><Icone nome={icone} />{rotulo}</NavLink>)}

@@ -5,7 +5,16 @@ import { supabase } from './supabase';
 export async function rpc<T = unknown>(nome: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(nome, args);
   if (error) throw new Error(error.message);
+  if (MUDA.test(nome)) avisarMenu();
   return data as T;
+}
+
+// Depois de uma ação que muda pendências, o menu reconta os números (uma vez, mesmo com várias ações seguidas).
+const MUDA = /^(confirmar|incluir|salvar|formalizar|definir|ajustar|alterar|alternar|cancelar|solicitar|responder|marcar|concluir|decidir|enviar|instrutor_|criar|registrar|assinar)/;
+let espera: number | undefined;
+function avisarMenu() {
+  window.clearTimeout(espera);
+  espera = window.setTimeout(() => window.dispatchEvent(new Event('notificacoes-mudaram')), 800);
 }
 
 export function useDados<T>(carregar: () => Promise<T>, deps: unknown[] = []) {

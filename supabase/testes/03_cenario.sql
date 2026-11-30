@@ -649,3 +649,24 @@ begin
   execute 'reset role';
   delete from turmas where id in (v_t, v_t2);
 end $x$;
+
+-- Números do menu
+do $x$
+declare v jsonb; v_t uuid; v_tr uuid;
+begin
+  execute 'reset role';
+  select id into v_tr from treinamentos where ativo order by nome limit 1;
+  insert into turmas (treinamento_id, status, data, hora_opcao_1, instrutor_email) values (v_tr, 'aguardando_instrutor', app.hoje() + 3, '09:00', 'instrutor.teste@example.com') returning id into v_t;
+  perform teste.como('gestao.teste@example.com');
+  v := contar_pendencias_menu('admin');
+  perform teste.ok('menu: Gente e Gestão tem todos os números', v ?& array['planejar', 'formalizar', 'acompanhar', 'lista_presenca', 'eficacia', 'reciclagem'] and not v ? 'agenda');
+  perform teste.ok('menu: formalizar conta a turma aguardando instrutor', (v->>'formalizar')::int >= 1);
+  perform teste.ok('menu: eficácia igual à tela', (v->>'eficacia')::int = (select count(*) from eficacia_painel() where situacao = 'a_avaliar'));
+  perform teste.como('instrutor.teste@example.com');
+  v := contar_pendencias_menu('instrutor');
+  perform teste.ok('menu: instrutor vê só as dele', (v->>'agenda')::int >= 1 and not v ? 'eficacia');
+  perform teste.como('colaborador.teste@example.com');
+  perform teste.ok('menu: colaborador não vê números de gestão', not contar_pendencias_menu('colaborador') ? 'eficacia');
+  execute 'reset role';
+  delete from turmas where id = v_t;
+end $x$;
