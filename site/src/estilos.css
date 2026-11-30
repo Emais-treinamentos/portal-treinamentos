@@ -2624,3 +2624,9 @@ select, input, textarea { max-width: 100%; }
 .reenvio-convites legend { padding: 0 4px; }
 .reenvio-convites ul { margin: 0; padding-left: 20px; font-size: 0.9rem; }
 .reenvio-convites .apoio { margin: 0; }
+
+/* Lista de Presença: envio de assinaturas em lote */
+.barra-lote { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 12px; }
+.barra-lote .apoio { margin: 0; flex: 1 1 280px; }
+.celula-marcar { width: 44px; text-align: center; }
+.celula-marcar input { width: 18px; height: 18px; accent-color: var(--petroleo); cursor: pointer; }

@@ -696,3 +696,23 @@ begin
   update colaboradores set email = v_antigo where id = v_c;
   delete from turmas where id = v_t;
 end $x$;
+
+-- Lista de Presença: prontas para assinar e envio em lote
+do $x$
+declare v_pronto uuid; v_nao uuid; v_r jsonb; v_antes integer;
+begin
+  perform teste.como('gestao.teste@example.com');
+  select colaborador_id into v_pronto from listas_prontas_para_assinatura() limit 1;
+  select c.id into v_nao from colaboradores c where c.ativo and not app.grade_concluida(c.id) and coalesce((app.decisao_vigente(c.id)).acao_final::text, '') <> 'dispensa' limit 1;
+  perform teste.ok('prontas: só quem concluiu e ainda não recebeu', not exists (select 1 from listas_prontas_para_assinatura() l where l.colaborador_id = v_nao));
+  if v_pronto is null then
+    perform teste.ok('prontas: há alguém pronto no cenário', false);
+  else
+    v_antes := (select count(*) from listas_prontas_para_assinatura());
+    v_r := enviar_assinaturas(array[v_pronto, v_nao]);
+    perform teste.ok('lote: envia quem pode', (v_r->>'enviados')::int = 1);
+    perform teste.ok('lote: devolve o motivo de quem não pode', jsonb_array_length(v_r->'falhas') = 1);
+    perform teste.ok('lote: enviado sai da aba', (select count(*) from listas_prontas_para_assinatura()) = v_antes - 1);
+  end if;
+  execute 'reset role';
+end $x$;

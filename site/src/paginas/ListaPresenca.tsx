@@ -9,6 +9,7 @@ import { baixarDocumentoAssinatura, gerarF109, gerarGrade, gerarTermoDispensa, n
 
 type Linha = { id: string; nome: string; cargo: string | null; departamento: string | null; ativo: boolean; data_referencia: string | null; total: number; dispensados: number; realizados: number; pendentes: number; motivo: string };
 
+type Pronta = { colaborador_id: string; nome: string; cargo: string | null; departamento: string | null; data_referencia: string | null; tipo: DocumentoAssinatura['tipo']; realizados: number; tem_email: boolean };
 type Assinatura = { id: string; colaborador_id: string; tipo: DocumentoAssinatura['tipo']; status: string; solicitado_em: string; assinado_em: string | null; baixado_em: string | null };
 const useAssinaturas = () => useDados(() => rpc<Assinatura[]>('assinaturas_lista'));
 const nomeDoc = { termo_dispensa: 'Termo de Dispensa', lista_presenca: 'Lista de Presença (F.109)' };
@@ -20,7 +21,8 @@ export function ListaPresenca() {
   const JANELA_ATIVOS = janela.dados ?? 30;
   const recente = (d: string | null) => { const n = diasDesde(d); return n !== null && n <= JANELA_ATIVOS; };
   const lista = useDados(() => rpc<Linha[]>('painel_colaboradores'));
-  const [aba, setAba] = useState<'ativos' | 'historico'>('ativos');
+  const [aba, setAba] = useState<'ativos' | 'historico' | 'prontas'>('ativos');
+  const prontas = useDados(() => rpc<Pronta[]>('listas_prontas_para_assinatura'));
   const [busca, setBusca] = useState('');
   const [periodo, setPeriodo] = useState('');
   const [dep, setDep] = useState('');
@@ -29,7 +31,7 @@ export function ListaPresenca() {
   const [sel, setSel] = useState<string | null>(params.get('colaborador'));
   const assinaturas = useAssinaturas();
 
-  if (sel) return <Documento id={sel} aoVoltar={() => { setSel(null); void assinaturas.recarregar(); }} />;
+  if (sel) return <Documento id={sel} aoVoltar={() => { setSel(null); void assinaturas.recarregar(); void prontas.recarregar(); }} />;
 
   const situacaoAssinatura = (id: string) => {
     const a = (assinaturas.dados ?? []).filter((x) => x.colaborador_id === id);
@@ -54,7 +56,9 @@ export function ListaPresenca() {
       <div className="chips chips-filtro" role="group" aria-label="Colaboradores">
         <button type="button" className="chip" aria-pressed={aba === 'ativos'} onClick={() => setAba('ativos')}>Ativos<small>{ativos.length}</small></button>
         <button type="button" className="chip" aria-pressed={aba === 'historico'} onClick={() => setAba('historico')}>Histórico<small>{historico.length}</small></button>
+        <button type="button" className="chip" aria-pressed={aba === 'prontas'} onClick={() => { setAba('prontas'); void prontas.recarregar(); }}>Prontas para assinar<small>{prontas.dados?.length ?? 0}</small></button>
       </div>
+      {aba === 'prontas' && <ProntasParaAssinar dados={prontas.dados} erro={prontas.erro} busca={q} aoVer={setSel} aoEnviar={() => { void prontas.recarregar(); void assinaturas.recarregar(); }} />}
       {aba === 'historico' && (
         <div className="filtros">
           <label className="campo"><span>Período</span><select value={periodo} onChange={(e) => setPeriodo(e.target.value)}><option value="">Todos</option><option value="60">Últimos 60 dias</option><option value="90">Últimos 90 dias</option><option value="180">Últimos 180 dias</option></select></label>
@@ -62,7 +66,7 @@ export function ListaPresenca() {
         </div>
       )}
       {lista.carregando && !lista.dados && <Carregando />}
-      {lista.dados && (
+      {lista.dados && aba !== 'prontas' && (
         <div className="tabela-rolagem">
           <table className="tabela">
             <thead><tr><th aria-label="Detalhes" /><th>Colaborador</th><th>Cargo</th><th>Total</th><th>Realizados</th><th>Pendentes</th><th>Assinatura</th><th>Documento</th></tr></thead>
@@ -239,5 +243,63 @@ function Documento({ id, aoVoltar }: { id: string; aoVoltar: () => void }) {
         </div>
       )}
     </Pagina>
+  );
+}
+
+// Quem concluiu a grade (ou tem dispensa) e ainda não recebeu o documento. Marca e envia todos de uma vez.
+function ProntasParaAssinar({ dados, erro, busca, aoVer, aoEnviar }: { dados: Pronta[] | null; erro: string | null; busca: string; aoVer: (id: string) => void; aoEnviar: () => void }) {
+  const [marcados, setMarcados] = useState<string[]>([]);
+  const [enviando, setEnviando] = useState(false);
+  const [resultado, setResultado] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
+  const linhas = (dados ?? []).filter((p) => !busca || `${p.nome} ${p.cargo ?? ''}`.toLowerCase().includes(busca));
+  const ids = linhas.map((p) => p.colaborador_id);
+  const sel = marcados.filter((id) => ids.includes(id));
+  const todos = ids.length > 0 && sel.length === ids.length;
+  const alternar = (id: string, sim: boolean) => setMarcados(sim ? [...marcados, id] : marcados.filter((x) => x !== id));
+  async function enviar() {
+    setEnviando(true); setResultado(null);
+    try {
+      const r = await rpc<{ enviados: number; sem_email: number; falhas: { nome: string; motivo: string }[] }>('enviar_assinaturas', { p_colaboradores: sel });
+      const partes = [`${r.enviados} documento${r.enviados === 1 ? '' : 's'} enviado${r.enviados === 1 ? '' : 's'} para assinatura.`];
+      if (r.sem_email) partes.push(`${r.sem_email} sem e-mail no cadastro: o documento foi gerado, mas o aviso por e-mail não sai.`);
+      if (r.falhas.length) partes.push(`Não enviados: ${r.falhas.map((f) => `${f.nome} (${f.motivo})`).join('; ')}.`);
+      setResultado({ tipo: r.falhas.length && !r.enviados ? 'erro' : 'ok', texto: partes.join(' ') });
+      setMarcados([]);
+      aoEnviar();
+    } catch (e) { setResultado({ tipo: 'erro', texto: textoErro(e) }); } finally { setEnviando(false); }
+  }
+  if (erro) return <Mensagem tipo="erro">{erro}</Mensagem>;
+  if (!dados) return <Carregando />;
+  return (
+    <>
+      {resultado && <Mensagem tipo={resultado.tipo} aoFechar={() => setResultado(null)}>{resultado.texto}</Mensagem>}
+      <div className="barra-lote">
+        <p className="apoio">Treinamentos concluídos e documento ainda não enviado. Marque as pessoas e envie de uma vez.</p>
+        <button className="botao" type="button" disabled={!sel.length || enviando} onClick={() => void enviar()}>{enviando ? 'Enviando...' : `Enviar para assinatura (${sel.length})`}</button>
+      </div>
+      <div className="tabela-rolagem">
+        <table className="tabela">
+          <thead><tr>
+            <th className="celula-marcar"><input type="checkbox" aria-label="Selecionar todos" checked={todos} disabled={!ids.length} onChange={(e) => setMarcados(e.target.checked ? ids : [])} /></th>
+            <th>Colaborador</th><th>Cargo</th><th>Departamento</th><th>Documento</th><th>Realizados</th><th>E-mail</th><th>Conferir</th>
+          </tr></thead>
+          <tbody>
+            {!linhas.length && <tr><td colSpan={8}>{busca ? 'Ninguém encontrado com essa busca.' : 'Nenhuma lista pronta para assinatura.'}</td></tr>}
+            {linhas.map((p) => (
+              <tr key={p.colaborador_id}>
+                <td className="celula-marcar"><input type="checkbox" aria-label={`Selecionar ${p.nome}`} checked={sel.includes(p.colaborador_id)} onChange={(e) => alternar(p.colaborador_id, e.target.checked)} /></td>
+                <td><strong className="celula-nome">{p.nome}</strong></td>
+                <td>{p.cargo}</td>
+                <td>{p.departamento}</td>
+                <td>{nomeDoc[p.tipo]}</td>
+                <td>{p.tipo === 'lista_presenca' && <span className="qtd qtd-feito">{p.realizados}</span>}</td>
+                <td>{p.tem_email ? 'Sim' : <span className="qtd qtd-neutra">Sem e-mail</span>}</td>
+                <td><button className="botao botao-secundario botao-pequeno" type="button" onClick={() => aoVer(p.colaborador_id)}>Ver</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
