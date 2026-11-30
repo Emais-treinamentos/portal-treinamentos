@@ -4,7 +4,7 @@ import { Carregando } from '../componentes/Carregando';
 import { Campo, Farol, FormDialogo, SeloSituacao } from '../componentes/Pecas';
 import { Dialogo } from '../componentes/Dialogo';
 import { Calendario, type EventoCal } from '../componentes/Calendario';
-import { baixarIcs, linkOutlook, type EventoAgenda } from '../lib/calendario';
+import { baixarIcs, type EventoAgenda } from '../lib/calendario';
 import { cargaTexto, dataBR, ehOnline, hora, horaFim, nomesStatus, nomesTipoSolicitacao, rpc, textoErro, useDados, type TurmaDetalhe } from '../lib/api';
 
 type Minha = { id: string; treinamento: string; status: string; etapa: string; data: string | null; hora: string | null; sala: string | null; participantes: number; pendentes: number; solicitacao_aberta: boolean };
@@ -156,7 +156,7 @@ export function PainelInstrutor({ id, aoMudar, consulta = false }: { id: string;
         <div><dt>Carga</dt><dd>{cargaTexto(t.carga_minutos)}</dd></div>
         <div><dt>Sala</dt><dd>{t.sala ?? 'A definir'}{ehOnline(t.sala) && t.link_reuniao && <> · <a href={t.link_reuniao} target="_blank" rel="noreferrer">Entrar no Teams</a></>}</dd></div>
       </dl>
-      {!t.outlook_evento_id && ['agenda_confirmada', 'convite_enviado'].includes(t.status) && t.etapa !== 'presenca' && <p className="aviso aviso-info">O convite chega na sua agenda do Outlook em até 5 minutos. Atualize esta tela para conferir.</p>}
+      {!t.outlook_evento_id && !!t.outlook_solicitado_em && ['agenda_confirmada', 'convite_enviado'].includes(t.status) && t.etapa !== 'presenca' && <p className="aviso aviso-info">Pedido enviado. O convite chega na sua agenda do Outlook em até 5 minutos, enviado por treinamentos@emais.com. Atualize esta tela para conferir.</p>}
       {t.outlook_evento_id && <p className="aviso aviso-info">{ehOnline(t.sala) ? 'O convite com o link do Teams já está na sua agenda do Outlook' : 'O convite já está na sua agenda do Outlook'} e é atualizado sozinho se a turma mudar.</p>}
       {erro && <p className="aviso aviso-erro" role="alert">{erro}</p>}
       {aberta && <p className="aviso aviso-info">Sua solicitação de {nomesTipoSolicitacao[aberta.tipo].toLowerCase()} está com Gente e Gestão.</p>}
@@ -164,7 +164,7 @@ export function PainelInstrutor({ id, aoMudar, consulta = false }: { id: string;
 
       {!!t.hora_inicio && !!t.inicio && !!t.fim && ['agenda_confirmada', 'convite_enviado'].includes(t.status) && t.etapa !== 'presenca' && !t.outlook_evento_id && (
         <div className="linha-acoes">
-          <a className="botao botao-secundario" href={linkOutlook(paraAgenda(t))} target="_blank" rel="noreferrer">Adicionar ao Outlook</a>
+          {!t.outlook_solicitado_em && <button className="botao botao-secundario" type="button" onClick={() => void acao(() => rpc('inserir_no_outlook', { p_turma: t.id }))}>Adicionar ao Outlook</button>}
           <button className="botao botao-discreto" type="button" onClick={() => baixarIcs([paraAgenda(t)], `treinamento_${t.id.slice(0, 8)}.ics`)}>Baixar arquivo .ics</button>
         </div>
       )}

@@ -600,10 +600,18 @@ begin
   insert into turmas (treinamento_id, status, data, hora_opcao_1, sala, instrutor_email) values (v_tr, 'aguardando_instrutor', app.hoje() + 25, '09:00', null, 'outro.instrutor@example.com') returning id into v_t2;
   perform teste.ok('presencial: nada antes da confirmação', not exists (select 1 from calendario_eventos where turma_id = v_t2));
   update turmas set status = 'agenda_confirmada', hora_inicio = '09:00' where id = v_t2;
-  perform teste.ok('presencial: confirmar a agenda pede o convite', exists (select 1 from calendario_eventos where turma_id = v_t2 and acao = 'criar' and status = 'pendente'));
+  perform teste.ok('presencial: confirmar a agenda não cria convite sozinho', not exists (select 1 from calendario_eventos where turma_id = v_t2));
+  perform teste.como('instrutor.teste@example.com');
+  begin perform inserir_no_outlook(v_t2); perform teste.ok('presencial: outro instrutor não insere', false);
+  exception when insufficient_privilege then perform teste.ok('presencial: outro instrutor não insere', true); end;
+  perform teste.como('outro.instrutor@example.com');
+  perform inserir_no_outlook(v_t2);
+  execute 'reset role';
+  perform teste.ok('presencial: botão do instrutor pede o convite', exists (select 1 from calendario_eventos where turma_id = v_t2 and acao = 'criar' and status = 'pendente'));
   v_r := calendario_para_processar(50);
   select (x->>'id')::bigint into v_id from jsonb_array_elements(v_r) x where (x->>'id')::bigint in (select id from calendario_eventos where turma_id = v_t2);
   perform teste.ok('presencial: só o instrutor, sala a definir', (select jsonb_array_length(x->'participantes') = 1 and x->>'local' = 'Sala a definir' and not (x->>'online')::boolean from jsonb_array_elements(v_r) x where (x->>'id')::bigint = v_id));
+  perform teste.ok('presencial: convite sai da caixa de treinamentos', (select x->>'caminho' = 'users/treinamentos@emais.com' from jsonb_array_elements(v_r) x where (x->>'id')::bigint = v_id));
   perform registrar_calendario(v_id, true, null, 'EVT-3', null);
   perform teste.ok('presencial: sem link do Teams', (select outlook_evento_id = 'EVT-3' and link_reuniao is null and outlook_online = false from turmas where id = v_t2));
   update turmas set sala = 'Time Forte', status = 'convite_enviado', convite_enviado_em = now() where id = v_t2;
@@ -612,6 +620,9 @@ begin
   perform registrar_calendario(v_id, true);
   update turmas set status = 'realizada' where id = v_t2;
   perform teste.ok('presencial: turma realizada mantém o evento', not exists (select 1 from calendario_eventos where turma_id = v_t2 and status = 'pendente'));
+  update turmas set status = 'convite_enviado' where id = v_t2;
+  update calendario_eventos set status = 'descartado' where turma_id = v_t2 and status = 'pendente';
+  perform teste.ok('presencial: atualizar usa a conta onde o evento foi criado', exists (select 1 from turmas where id = v_t2 and outlook_conta = 'treinamentos@emais.com'));
   delete from turmas where id in (v_t, v_t2);
 end $x$;
 

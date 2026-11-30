@@ -93,7 +93,7 @@ export type Pessoa = { colaborador_id: string; nome: string; cargo: string | nul
 export type Solicitacao = { id: string; tipo: string; motivo: string; proposta: { data?: string; hora?: string; sala?: string; instrutor_email?: string }; status: string; resposta: string | null; solicitado_em: string };
 export type TurmaDetalhe = {
   id: string; treinamento_id: string; treinamento: string; carga_minutos: number; etapa: Etapa; status: string; tipo: string; data: string | null; hora_opcao_1: string | null; hora_opcao_2: string | null; hora_inicio: string | null;
-  sala: string | null; link_reuniao?: string | null; outlook_evento_id?: string | null;
+  sala: string | null; link_reuniao?: string | null; outlook_evento_id?: string | null; outlook_solicitado_em?: string | null;
   calendario?: { acao: string; status: string; erro: string | null; quando: string } | null; instrutor_email: string; motivo_replanejamento: string | null; inicio: string | null; fim: string | null; sou_instrutor: boolean; instrutor_tem_acesso: boolean; presenca_concluida_em: string | null;
   cargos: { cargo_id: string; nome: string; incluir: boolean; elegiveis: number }[];
   participantes: Pessoa[]; solicitacoes: Solicitacao[]; conflitos: { tipo: string; turma_id: string; treinamento: string }[];
@@ -109,7 +109,7 @@ export type SituacaoColaborador = {
 
 // Turma online pelo Teams: a sala escolhida é "Online (Teams)".
 export const ehOnline = (sala: string | null | undefined) => !!sala && (/^online/i.test(sala) || /teams/i.test(sala));
-// Situação do convite no Outlook: presencial vai só para o instrutor; no Teams, os participantes entram na formalização.
+// Situação do convite no Outlook: presencial só quando o instrutor pede pelo botão; no Teams, sai sozinho na formalização.
 export function textoConviteTeams(t: { sala?: string | null; status?: string; outlook_evento_id?: string | null; calendario?: { acao: string; status: string; erro: string | null } | null }) {
   const c = t.calendario;
   const online = ehOnline(t.sala);
@@ -117,5 +117,6 @@ export function textoConviteTeams(t: { sala?: string | null; status?: string; ou
   if (c && c.status === 'erro') return `${nome} com erro: ${c.erro ?? 'falha no Outlook'}. Confira o fluxo de calendário no n8n.`;
   if (c && (c.status === 'pendente' || c.status === 'processando')) return c.acao === 'cancelar' ? `${nome}: cancelamento na fila.` : c.acao === 'atualizar' ? `${nome}: atualização na fila.` : `${nome}: na fila de envio.`;
   if (t.outlook_evento_id) return online && t.status === 'convite_enviado' ? 'Convite do Teams na agenda do instrutor e dos participantes.' : online ? 'Convite do Teams na agenda do instrutor. Os participantes entram na formalização.' : 'Convite na agenda do Outlook do instrutor.';
-  return t.status === 'agenda_confirmada' || t.status === 'convite_enviado' ? `${nome}: aguardando o envio.` : 'O convite no Outlook sai quando o instrutor confirmar a agenda.';
+  if (online && t.status === 'convite_enviado') return `${nome}: aguardando o envio.`;
+  return online ? 'O convite do Teams sai na formalização. Antes disso, o instrutor pode colocar na agenda pelo botão Adicionar ao Outlook.' : 'O instrutor coloca a turma na agenda dele pelo botão Adicionar ao Outlook, depois de confirmar a agenda.';
 }
