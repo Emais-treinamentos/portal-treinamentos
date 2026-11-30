@@ -1,5 +1,7 @@
 -- Cenário do ciclo completo, com cada perfil. Rodar num Postgres local: resultado esperado = só linhas "ok".
 \set ON_ERROR_STOP on
+-- Os dados fictícios usam datas antes da data base da assinatura pelo portal: o cenário assina tudo pelo portal.
+update parametros set valor = '2000-01-01' where chave = 'assinatura_portal_desde';
 create schema teste;
 create function teste.como(p_email text) returns void language plpgsql as $$
 begin
@@ -715,4 +717,16 @@ begin
     perform teste.ok('lote: enviado sai da aba', (select count(*) from listas_prontas_para_assinatura()) = v_antes - 1);
   end if;
   execute 'reset role';
+end $x$;
+
+-- Assinatura pelo portal só a partir da data base
+do $x$
+begin
+  perform teste.como('gestao.teste@example.com');
+  execute 'reset role';
+  update parametros set valor = (app.hoje() + 365)::text where chave = 'assinatura_portal_desde';
+  perform teste.como('gestao.teste@example.com');
+  perform teste.ok('data base: antes dela ninguém fica pronto para assinar', not exists (select 1 from listas_prontas_para_assinatura()));
+  execute 'reset role';
+  update parametros set valor = '2000-01-01' where chave = 'assinatura_portal_desde';
 end $x$;

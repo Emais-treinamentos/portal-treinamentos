@@ -274,7 +274,7 @@ function ProntasParaAssinar({ dados, erro, busca, aoVer, aoEnviar }: { dados: Pr
     <>
       {resultado && <Mensagem tipo={resultado.tipo} aoFechar={() => setResultado(null)}>{resultado.texto}</Mensagem>}
       <div className="barra-lote">
-        <p className="apoio">Treinamentos concluídos e documento ainda não enviado. Marque as pessoas e envie de uma vez.</p>
+        <p className="apoio">Treinamentos concluídos e documento ainda não enviado. Entra quem tem admissão ou movimentação a partir da data base em Acessos {'>'} Regras. Marque as pessoas e envie de uma vez.</p>
         <button className="botao" type="button" disabled={!sel.length || enviando} onClick={() => void enviar()}>{enviando ? 'Enviando...' : `Enviar para assinatura (${sel.length})`}</button>
       </div>
       <div className="tabela-rolagem">
