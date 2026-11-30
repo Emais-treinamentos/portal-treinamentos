@@ -361,7 +361,7 @@ begin
   execute 'reset role';
   delete from departamentos where id = v_vazio;
 end $x$;
--- Equipe do gestor: departamentos mais pessoas escolhidas uma a uma
+-- Equipe do gestor: pessoas escolhidas uma a uma; sem escolha, vale o departamento
 do $x$
 declare v_fora uuid; v_gestor uuid; v_outra uuid; v_dep uuid;
 begin
@@ -376,7 +376,7 @@ begin
   insert into usuarios_colaboradores values (v_gestor, v_fora);
   perform teste.como('gestor.teste@example.com');
   perform teste.ok('gestor vê a pessoa escolhida', exists (select 1 from painel_colaboradores() p where p.id = v_fora) and exists (select 1 from colaboradores where id = v_fora));
-  perform teste.ok('gestor segue vendo o departamento', exists (select 1 from colaboradores where departamento_id = v_dep));
+  perform teste.ok('com equipe escolhida, o departamento não aparece', not exists (select 1 from colaboradores where departamento_id = v_dep and id is distinct from app.meu_colaborador()));
   perform teste.ok('gestor não vê quem não foi escolhido', not exists (select 1 from colaboradores where id = v_outra));
   perform teste.ok('gestor lê a própria equipe', (select count(*) from usuarios_colaboradores) = 1);
   begin insert into usuarios_colaboradores values (v_gestor, v_outra); perform teste.ok('gestor não aumenta a própria equipe', false);
@@ -390,6 +390,9 @@ begin
   execute 'reset role';
   update usuarios set perfil = 'gestor' where id = v_gestor;
   delete from usuarios_colaboradores where usuario_id = v_gestor;
+  perform teste.como('gestor.teste@example.com');
+  perform teste.ok('sem equipe escolhida, volta a valer o departamento', exists (select 1 from colaboradores where departamento_id = v_dep and id is distinct from app.meu_colaborador()));
+  execute 'reset role';
 end $x$;
 -- Avisos ao colaborador
 do $x$

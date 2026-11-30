@@ -109,7 +109,7 @@ const SelecaoPerfil = ({ valor, aoMudar }: { valor: OpcaoAcesso; aoMudar: (o: Op
 
 const ajudaCadastro = 'Liga o acesso ao cadastro da própria pessoa, para o calendário e o perfil dela. A equipe do gestor é escolhida mais abaixo.';
 
-// Pessoas escolhidas uma a uma, além das que vêm pelos departamentos marcados.
+// Pessoas escolhidas uma a uma. Com alguém escolhido, os departamentos deixam de valer para a equipe.
 function EscolherEquipe({ marcados, aoMudar }: { marcados: string[]; aoMudar: (ids: string[]) => void }) {
   const cols = useDados(async () => (await supabase.from('colaboradores').select('id, nome, ativo, departamento_id').order('nome')).data ?? []);
   const deps = useDados(async () => (await supabase.from('departamentos').select('id, nome')).data ?? []);
@@ -123,7 +123,7 @@ function EscolherEquipe({ marcados, aoMudar }: { marcados: string[]; aoMudar: (i
   return (
     <fieldset className="campo-grupo">
       <legend>Colaboradores da equipe ({marcados.length} {marcados.length === 1 ? 'escolhido' : 'escolhidos'})</legend>
-      <p className="apoio">Marque quantos precisar. O gestor vê estas pessoas mesmo que sejam de outro departamento.</p>
+      <p className="apoio">Com alguém marcado aqui, o gestor vê só estas pessoas, de qualquer departamento. Sem ninguém marcado, ele vê todos dos departamentos acima.</p>
       <label className="campo"><span className="sr">Buscar colaborador</span><input type="search" placeholder="Buscar por nome ou departamento" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} /></label>
       <div className="lista-marcar">
         {lista.map((c) => <label className="opcao" key={c.id}><input type="checkbox" checked={marcados.includes(c.id)} onChange={(e) => aoMudar(e.target.checked ? [...marcados, c.id] : marcados.filter((x) => x !== c.id))} /><span>{c.nome}{!c.ativo && ' (inativo)'}<small className="apoio"> {nomeDep(c.departamento_id)}</small></span></label>)}
@@ -199,7 +199,7 @@ function EditarAcesso({ u, pessoas, colaboradores, aoFechar, aoSalvar }: { u: Ac
       <SelecaoPerfil valor={opcao} aoMudar={setOpcao} />
       <Campo rotulo="Cadastro desta pessoa"><select value={col} onChange={(e) => setCol(e.target.value)}><option value="">Sem vínculo</option>{opcoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></Campo>
       <p className="apoio">{ajudaCadastro}</p>
-      {perfil === 'gestor' && <fieldset className="campo-grupo"><legend>Departamentos</legend><p className="apoio">Quem entrar nestes departamentos passa a aparecer para o gestor sozinho.</p><div className="lista-marcar">{(deps.dados ?? []).filter((d) => d.ativo || marcados.includes(d.id)).map((d) => <label className="opcao" key={d.id}><input type="checkbox" checked={marcados.includes(d.id)} onChange={(e) => setSel(e.target.checked ? [...marcados, d.id] : marcados.filter((x) => x !== d.id))} />{d.nome}</label>)}</div></fieldset>}
+      {perfil === 'gestor' && <fieldset className="campo-grupo"><legend>Departamentos</legend><p className="apoio">Vale só quando nenhum colaborador é escolhido na equipe abaixo. Nesse caso, quem entrar nestes departamentos aparece para o gestor sozinho.</p><div className="lista-marcar">{(deps.dados ?? []).filter((d) => d.ativo || marcados.includes(d.id)).map((d) => <label className="opcao" key={d.id}><input type="checkbox" checked={marcados.includes(d.id)} onChange={(e) => setSel(e.target.checked ? [...marcados, d.id] : marcados.filter((x) => x !== d.id))} />{d.nome}</label>)}</div></fieldset>}
       {perfil === 'gestor' && <EscolherEquipe marcados={equipeMarcada} aoMudar={setEquipe} />}
       {aplicaTreinamentos(opcao) && <EscolherTreinamentos usuarioId={u.id} marcados={treinosMarcados} pessoas={pessoas} aoMudar={setTreinos} />}
     </FormDialogo>
@@ -220,7 +220,7 @@ function NovoAcesso({ pessoas, aoFechar, aoCriar }: { pessoas: PessoaAcesso[]; a
       <Campo rotulo="E-mail"><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Campo>
       <SelecaoPerfil valor={opcao} aoMudar={setOpcao} />
       <label className="opcao"><input type="checkbox" checked={mandar} onChange={(e) => setMandar(e.target.checked)} />Enviar o e-mail de acesso ao criar</label>
-      {perfil === 'gestor' && <fieldset className="campo-grupo"><legend>Departamentos</legend><p className="apoio">Quem entrar nestes departamentos passa a aparecer para o gestor sozinho.</p><div className="lista-marcar">{(deps.dados ?? []).map((d) => <label className="opcao" key={d.id}><input type="checkbox" checked={sel.includes(d.id)} onChange={(e) => setSel(e.target.checked ? [...sel, d.id] : sel.filter((x) => x !== d.id))} />{d.nome}</label>)}</div></fieldset>}
+      {perfil === 'gestor' && <fieldset className="campo-grupo"><legend>Departamentos</legend><p className="apoio">Vale só quando nenhum colaborador é escolhido na equipe abaixo. Nesse caso, quem entrar nestes departamentos aparece para o gestor sozinho.</p><div className="lista-marcar">{(deps.dados ?? []).map((d) => <label className="opcao" key={d.id}><input type="checkbox" checked={sel.includes(d.id)} onChange={(e) => setSel(e.target.checked ? [...sel, d.id] : sel.filter((x) => x !== d.id))} />{d.nome}</label>)}</div></fieldset>}
       {perfil === 'gestor' && <EscolherEquipe marcados={equipe} aoMudar={setEquipe} />}
       {aplicaTreinamentos(opcao) && <EscolherTreinamentos marcados={treinos} pessoas={pessoas} aoMudar={setTreinos} />}
     </FormDialogo>
