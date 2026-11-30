@@ -129,6 +129,9 @@ export function PainelTurma({ id, admin, aoMudar }: { id: string; admin: boolean
   const solicitacoes = t.solicitacoes.filter((s) => s.status === 'aberta');
   const h = t.hora_inicio ?? t.hora_opcao_1;
   const pessoas = t.participantes.filter((p) => p.situacao !== 'nao_aplicavel');
+  // Cargo de quem entrou por "Incluir pessoa" e não está entre os cargos da turma: aparece só para leitura, sem convocar o cargo todo.
+  const cargosManuais = Object.entries(pessoas.filter((p) => p.origem === 'manual' && p.cargo && !t.cargos.some((c) => c.nome === p.cargo))
+    .reduce<Record<string, number>>((m, p) => ({ ...m, [p.cargo!]: (m[p.cargo!] ?? 0) + 1 }), {}));
   const podeFormalizar = t.status === 'agenda_confirmada' && !!t.sala && !solicitacoes.length && !t.conflitos.length && pessoas.length > 0;
   return (
     <aside className="painel" aria-label="Detalhe da turma">
@@ -163,6 +166,9 @@ export function PainelTurma({ id, admin, aoMudar }: { id: string; admin: boolean
               <input type="checkbox" checked={c.incluir} onChange={(e) => void acao(() => rpc('alternar_cargo_turma', { p_turma: t.id, p_cargo: c.cargo_id, p_incluir: e.target.checked }))} />
               {c.nome} {c.incluir && c.elegiveis === 0 && <span className="aviso-cargo">(cargo sem elegível)</span>}
             </label>
+          ))}
+          {cargosManuais.map(([cargo, n]) => (
+            <p className="opcao opcao-manual" key={cargo}><span className="marca-manual" aria-hidden="true">+</span>{cargo} <small>({n} pessoa{n > 1 ? 's' : ''} incluída{n > 1 ? 's' : ''} manualmente)</small></p>
           ))}
         </fieldset>
       )}

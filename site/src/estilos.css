@@ -2613,3 +2613,8 @@ select, input, textarea { max-width: 100%; }
 .menu .menu-rotulo { flex: 1 1 auto; min-width: 0; white-space: normal; line-height: 1.2; padding: 4px 0; }
 .menu .contador { flex: none; }
 @media (max-width: 860px) { .menu .menu-rotulo { flex: none; white-space: nowrap; padding: 0; } }
+
+/* Cargo de quem foi incluído manualmente na turma: só leitura */
+.opcao.opcao-manual { margin: 0; cursor: default; color: var(--texto-apoio, #5b6b67); }
+.opcao-manual small { color: inherit; }
+.marca-manual { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border: 1px dashed currentColor; border-radius: 4px; font-size: 0.8rem; line-height: 1; }
