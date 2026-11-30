@@ -109,9 +109,13 @@ export type SituacaoColaborador = {
 
 // Turma online pelo Teams: a sala escolhida é "Online (Teams)".
 export const ehOnline = (sala: string | null | undefined) => !!sala && (/^online/i.test(sala) || /teams/i.test(sala));
-export function textoConviteTeams(t: { outlook_evento_id?: string | null; calendario?: { acao: string; status: string; erro: string | null } | null }) {
+// Situação do convite no Outlook: presencial vai só para o instrutor; no Teams, os participantes entram na formalização.
+export function textoConviteTeams(t: { sala?: string | null; status?: string; outlook_evento_id?: string | null; calendario?: { acao: string; status: string; erro: string | null } | null }) {
   const c = t.calendario;
-  if (c && c.status === 'erro') return `Convite do Teams com erro: ${c.erro ?? 'falha no Outlook'}. Confira o fluxo de calendário no n8n.`;
-  if (c && (c.status === 'pendente' || c.status === 'processando')) return c.acao === 'cancelar' ? 'Cancelamento do evento do Teams na fila.' : c.acao === 'atualizar' ? 'Atualização do convite do Teams na fila.' : 'Convite do Teams na fila de envio.';
-  return t.outlook_evento_id ? 'Convite do Teams enviado para a agenda do instrutor e dos participantes.' : 'O convite do Teams sai quando a turma for formalizada.';
+  const online = ehOnline(t.sala);
+  const nome = online ? 'Convite do Teams' : 'Convite no Outlook do instrutor';
+  if (c && c.status === 'erro') return `${nome} com erro: ${c.erro ?? 'falha no Outlook'}. Confira o fluxo de calendário no n8n.`;
+  if (c && (c.status === 'pendente' || c.status === 'processando')) return c.acao === 'cancelar' ? `${nome}: cancelamento na fila.` : c.acao === 'atualizar' ? `${nome}: atualização na fila.` : `${nome}: na fila de envio.`;
+  if (t.outlook_evento_id) return online && t.status === 'convite_enviado' ? 'Convite do Teams na agenda do instrutor e dos participantes.' : online ? 'Convite do Teams na agenda do instrutor. Os participantes entram na formalização.' : 'Convite na agenda do Outlook do instrutor.';
+  return t.status === 'agenda_confirmada' || t.status === 'convite_enviado' ? `${nome}: aguardando o envio.` : 'O convite no Outlook sai quando o instrutor confirmar a agenda.';
 }

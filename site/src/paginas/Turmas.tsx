@@ -144,7 +144,7 @@ export function PainelTurma({ id, admin, aoMudar }: { id: string; admin: boolean
         <div><dt>Instrutor</dt><dd>{t.instrutor_email}</dd></div>
         <div><dt>Sala</dt><dd>{t.sala ?? 'Não definida'}{ehOnline(t.sala) && t.link_reuniao && <> · <a href={t.link_reuniao} target="_blank" rel="noreferrer">Link do Teams</a></>}</dd></div>
       </dl>
-      {ehOnline(t.sala) && <p className={t.calendario?.status === 'erro' ? 'aviso aviso-erro' : 'aviso aviso-info'}>{textoConviteTeams(t)}</p>}
+      {['aguardando_instrutor', 'agenda_confirmada', 'convite_enviado'].includes(t.status) && <p className={t.calendario?.status === 'erro' ? 'aviso aviso-erro' : 'aviso aviso-info'}>{textoConviteTeams(t)}</p>}
       {erro && <p className="aviso aviso-erro" role="alert">{erro}</p>}
       {!t.instrutor_tem_acesso && aberta && <p className="aviso aviso-alerta">Este e-mail não tem perfil de instrutor no portal. Ajuste em Acessos para ele poder responder.</p>}
       {t.motivo_replanejamento && <p className="aviso aviso-alerta">{t.motivo_replanejamento}</p>}
