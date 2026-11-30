@@ -156,6 +156,7 @@ export function PainelInstrutor({ id, aoMudar, consulta = false }: { id: string;
         <div><dt>Carga</dt><dd>{cargaTexto(t.carga_minutos)}</dd></div>
         <div><dt>Sala</dt><dd>{t.sala ?? 'A definir'}{ehOnline(t.sala) && t.link_reuniao && <> · <a href={t.link_reuniao} target="_blank" rel="noreferrer">Entrar no Teams</a></>}</dd></div>
       </dl>
+      {!t.outlook_evento_id && ['agenda_confirmada', 'convite_enviado'].includes(t.status) && t.etapa !== 'presenca' && <p className="aviso aviso-info">O convite chega na sua agenda do Outlook em até 5 minutos. Atualize esta tela para conferir.</p>}
       {t.outlook_evento_id && <p className="aviso aviso-info">{ehOnline(t.sala) ? 'O convite com o link do Teams já está na sua agenda do Outlook' : 'O convite já está na sua agenda do Outlook'} e é atualizado sozinho se a turma mudar.</p>}
       {erro && <p className="aviso aviso-erro" role="alert">{erro}</p>}
       {aberta && <p className="aviso aviso-info">Sua solicitação de {nomesTipoSolicitacao[aberta.tipo].toLowerCase()} está com Gente e Gestão.</p>}
