@@ -765,3 +765,30 @@ begin
   execute 'reset role';
   update parametros set valor = '2000-01-01' where chave = 'assinatura_portal_desde';
 end $x$;
+
+-- Dashboard: remarcações e ranking de instrutores
+do $x$
+declare v jsonb; v_t uuid; v_u uuid; v_tr uuid; v_antes integer;
+begin
+  execute 'reset role';
+  select id into v_u from usuarios where email = 'outro.instrutor@example.com';
+  select id into v_tr from treinamentos where ativo order by nome limit 1;
+  insert into turmas (treinamento_id, status, data, hora_opcao_1, instrutor_email) values (v_tr, 'agenda_confirmada', app.hoje() + 30, '09:00', 'outro.instrutor@example.com') returning id into v_t;
+  perform teste.como('gestao.teste@example.com');
+  v_antes := (indicador_remarcacoes(365)->>'total')::int;
+  execute 'reset role';
+  insert into turma_solicitacoes (turma_id, tipo, motivo, status, resposta, solicitado_por, decidido_por, decidido_em) values
+    (v_t, 'alteracao', 'a', 'aprovada', 'Remarcado pelo instrutor dentro das regras', v_u, v_u, now()),
+    (v_t, 'alteracao', 'b', 'aprovada', 'Remarcado pelo instrutor dentro das regras', v_u, v_u, now()),
+    (v_t, 'alteracao', 'c', 'recusada', 'Sem sala', v_u, null, now());
+  perform teste.como('gestao.teste@example.com');
+  v := indicador_remarcacoes(365);
+  perform teste.ok('remarcações: total conta as do instrutor', (v->>'total')::int = v_antes + 3);
+  perform teste.ok('remarcações: separa dentro do prazo e recusadas', (v->>'dentro_prazo')::int >= 2 and (v->>'recusadas')::int >= 1);
+  perform teste.ok('remarcações: ranking com até 5 e o instrutor no topo', jsonb_array_length(v->'ranking') between 1 and 5 and (v->'ranking'->0->>'remarcacoes')::int >= 3);
+  perform teste.como('instrutor.teste@example.com');
+  begin perform indicador_remarcacoes(365); perform teste.ok('remarcações: só Gente e Gestão vê', false);
+  exception when others then perform teste.ok('remarcações: só Gente e Gestão vê', true); end;
+  execute 'reset role';
+  delete from turmas where id = v_t;
+end $x$;

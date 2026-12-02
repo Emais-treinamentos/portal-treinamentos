@@ -49,6 +49,7 @@ function Painel({ nome }: { nome: string }) {
   const ind = useDados(() => rpc<Ind>('indicadores'));
   const turmas = useDados(() => rpc<TurmaResumo[]>('listar_turmas'));
   const pessoas = useDados(() => rpc<PessoaResumo[]>('painel_colaboradores'));
+  const remarc = useDados(() => rpc<Remarcacoes>('indicador_remarcacoes', { p_dias: 365 }));
   const erro = fila.erro ?? planejar.erro ?? ind.erro ?? turmas.erro ?? pessoas.erro;
   const pronto = fila.dados && planejar.dados && ind.dados && turmas.dados && pessoas.dados;
   const aguardam = (fila.dados ?? []).filter((i) => ordem.includes(i.grupo)).sort((a, b) => ordem.indexOf(a.grupo) - ordem.indexOf(b.grupo));
@@ -60,7 +61,7 @@ function Painel({ nome }: { nome: string }) {
       {pronto && (
         <>
           <Situacao d={ind.dados!} />
-          <Numeros d={ind.dados!} atraso={emAtraso(turmas.dados ?? []).length} />
+          <Numeros d={ind.dados!} atraso={emAtraso(turmas.dados ?? []).length} remarc={remarc.dados} />
           <div className="inicio-colunas">
             <div className="inicio-coluna">
               <h2>Quem aguarda você</h2>
@@ -84,7 +85,7 @@ function Painel({ nome }: { nome: string }) {
               ))}
             </div>
           </div>
-          <Quadros d={ind.dados!} turmas={turmas.dados ?? []} pessoas={pessoas.dados ?? []} />
+          <Quadros d={ind.dados!} turmas={turmas.dados ?? []} pessoas={pessoas.dados ?? []} remarc={remarc.dados} />
         </>
       )}
     </Pagina>
@@ -96,21 +97,26 @@ const fechada = (t: TurmaResumo) => ['realizada', 'encerrada', 'cancelada'].incl
 const emAtraso = (l: TurmaResumo[]) => l.filter((t) => !fechada(t) && !!t.data && (t.etapa === 'presenca' || t.data < hojeISO())).sort((a, b) => (a.data ?? '').localeCompare(b.data ?? ''));
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '0%');
 
-function Numeros({ d, atraso }: { d: Ind; atraso: number }) {
+// Remarcações feitas pelos instrutores: dentro do prazo (valem na hora) e pedidos de outro horário a Gente e Gestão.
+type Remarcacoes = { dias: number; total: number; dentro_prazo: number; aprovadas: number; recusadas: number; em_analise: number;
+  ranking: { instrutor: string; remarcacoes: number; turmas: number; ultima: string }[] };
+
+function Numeros({ d, atraso, remarc }: { d: Ind; atraso: number; remarc: Remarcacoes | null }) {
   const itens: [string, string | number, string][] = [
     ['Hora-Homem Total', Math.round(d.horas_homem), 'horas realizadas'],
     ['Realizados / Previstos', `${d.realizados} / ${d.obrigatorios}`, 'treinamentos obrigatórios'],
     ['Pendências Críticas', atraso, 'treinamentos em atraso'],
     ['Colaboradores Ativos', d.colaboradores, 'pessoas'],
   ];
+  if (remarc) itens.push(['Remarcações', remarc.total, 'nos últimos 12 meses']);
   return (
-    <div className="cartoes">
+    <div className={itens.length > 4 ? 'cartoes cartoes-5' : 'cartoes'}>
       {itens.map(([r, v, a]) => <div className="cartao" key={r}><span className="cartao-rotulo">{r}</span><strong className="cartao-valor">{v}</strong><span className="cartao-apoio">{a}</span></div>)}
     </div>
   );
 }
 
-function Quadros({ d, turmas, pessoas }: { d: Ind; turmas: TurmaResumo[]; pessoas: PessoaResumo[] }) {
+function Quadros({ d, turmas, pessoas, remarc }: { d: Ind; turmas: TurmaResumo[]; pessoas: PessoaResumo[]; remarc: Remarcacoes | null }) {
   const hoje = hojeISO();
   const proximos = turmas.filter((t) => !fechada(t) && !!t.data && t.data >= hoje && t.etapa !== 'presenca').sort((a, b) => (a.data ?? '').localeCompare(b.data ?? '')).slice(0, 5);
   const atrasados = emAtraso(turmas).slice(0, 5);
@@ -131,6 +137,9 @@ function Quadros({ d, turmas, pessoas }: { d: Ind; turmas: TurmaResumo[]; pessoa
         <tbody>{!cargos.length && <tr><td colSpan={3}>Nenhuma pendência encontrada.</td></tr>}{cargos.map(([c, v]) => <tr key={c}><td>{c}</td><td>{v.pendentes}</td><td>{v.pessoas}</td></tr>)}</tbody></table></div></section>
       <section><h2>Conformidade por Departamento</h2><div className="tabela-rolagem"><table className="tabela"><thead><tr><th>Departamento</th><th>Realizados</th><th>Conformidade</th></tr></thead>
         <tbody>{d.por_departamento.map((x) => <tr key={x.departamento}><td>{x.departamento}</td><td>{x.realizados} de {x.obrigatorios}</td><td>{pct(x.realizados, x.obrigatorios)}</td></tr>)}</tbody></table></div></section>
+      {remarc && <section><h2>Instrutores que Mais Remarcam</h2><div className="tabela-rolagem"><table className="tabela"><thead><tr><th>Instrutor</th><th>Remarcações</th><th>Turmas</th><th>Taxa</th></tr></thead>
+        <tbody>{!remarc.ranking.length && <tr><td colSpan={4}>Nenhuma remarcação nos últimos 12 meses.</td></tr>}{remarc.ranking.map((x, n) => <tr key={x.instrutor + n}><td>{n + 1}. {x.instrutor}</td><td>{x.remarcacoes}</td><td>{x.turmas}</td><td>{pct(x.remarcacoes, x.turmas)}</td></tr>)}</tbody></table></div>
+        <p className="apoio nota-tabela">Taxa: remarcações sobre as turmas enviadas ao instrutor no período. {remarc.dentro_prazo} das {remarc.total} remarcações foram feitas dentro do prazo. {remarc.aprovadas + remarc.recusadas + remarc.em_analise > 0 ? `Pedidos a Gente e Gestão: ${remarc.aprovadas} aprovados, ${remarc.recusadas} recusados, ${remarc.em_analise} em análise.` : ''}</p></section>}
       {!!d.por_mes.length && <section><h2>Últimos 12 Meses</h2><div className="tabela-rolagem"><table className="tabela"><thead><tr><th>Mês</th><th>Turmas</th><th>Presenças</th></tr></thead>
         <tbody>{d.por_mes.map((x) => <tr key={x.mes}><td>{x.mes.split('-').reverse().join('/')}</td><td>{x.turmas}</td><td>{x.presentes}</td></tr>)}</tbody></table></div></section>}
     </div>

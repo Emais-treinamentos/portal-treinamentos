@@ -2630,3 +2630,9 @@ select, input, textarea { max-width: 100%; }
 .barra-lote .apoio { margin: 0; flex: 1 1 280px; }
 .celula-marcar { width: 44px; text-align: center; }
 .celula-marcar input { width: 18px; height: 18px; accent-color: var(--petroleo); cursor: pointer; }
+
+/* Dashboard com cinco indicadores */
+.cartoes.cartoes-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.nota-tabela { margin: 8px 0 0; font-size: 0.85rem; }
+@media (max-width: 1100px) { .cartoes.cartoes-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .cartoes.cartoes-5 { grid-template-columns: 1fr 1fr; } }
