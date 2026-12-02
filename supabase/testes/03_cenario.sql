@@ -799,3 +799,17 @@ begin
   execute 'reset role';
   delete from turmas where id = v_t;
 end $x$;
+
+-- Dashboard: filtro de mês
+do $x$
+declare v jsonb; c jsonb;
+begin
+  perform teste.como('gestao.teste@example.com');
+  c := indicadores_periodo(null);
+  v := indicadores_periodo(date '1990-01-01');
+  perform teste.ok('filtro de mês: mês sem turmas zera os números', (v->>'turmas')::int = 0 and (v->>'horas_homem')::numeric = 0);
+  perform teste.ok('filtro de mês: consolidado bate com o indicador geral', (c->>'horas_homem')::numeric = (indicadores()->>'horas_homem')::numeric);
+  perform teste.ok('filtro de mês: remarcações do mês sem ocorrência', (indicador_remarcacoes(365, date '1990-01-01')->>'total')::int = 0);
+  perform teste.ok('filtro de mês: remarcações do mês atual contam', (indicador_remarcacoes(365, app.hoje())->>'total')::int >= 1);
+  execute 'reset role';
+end $x$;

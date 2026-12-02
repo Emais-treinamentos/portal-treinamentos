@@ -50,7 +50,10 @@ function Painel({ nome }: { nome: string }) {
   const ind = useDados(() => rpc<Ind>('indicadores'));
   const turmas = useDados(() => rpc<TurmaResumo[]>('listar_turmas'));
   const pessoas = useDados(() => rpc<PessoaResumo[]>('painel_colaboradores'));
-  const remarc = useDados(() => rpc<Remarcacoes>('indicador_remarcacoes', { p_dias: 365 }));
+  // Filtro de período: consolidado ou um mês. Muda os números de período; os de situação são sempre a posição de hoje.
+  const [mes, setMes] = useState('');
+  const remarc = useDados(() => rpc<Remarcacoes>('indicador_remarcacoes', { p_dias: 365, p_mes: mes || null }), [mes]);
+  const periodo = useDados(() => rpc<Periodo>('indicadores_periodo', { p_mes: mes || null }), [mes]);
   const erro = fila.erro ?? planejar.erro ?? ind.erro ?? turmas.erro ?? pessoas.erro;
   const pronto = fila.dados && planejar.dados && ind.dados && turmas.dados && pessoas.dados;
   const aguardam = (fila.dados ?? []).filter((i) => ordem.includes(i.grupo)).sort((a, b) => ordem.indexOf(a.grupo) - ordem.indexOf(b.grupo));
@@ -65,7 +68,8 @@ function Painel({ nome }: { nome: string }) {
       {pronto && (
         <>
           <Situacao d={ind.dados!} />
-          <Numeros d={ind.dados!} atraso={emAtraso(turmas.dados ?? []).length} remarc={remarc.dados} />
+          <FiltroMes mes={mes} aoMudar={setMes} meses={mesesDisponiveis()} />
+          <Numeros d={ind.dados!} atraso={emAtraso(turmas.dados ?? []).length} remarc={remarc.dados} periodo={periodo.dados} mes={mes} />
           <div className="inicio-colunas">
             <div className="inicio-coluna">
               <h2>Quem aguarda você</h2>
@@ -92,7 +96,7 @@ function Painel({ nome }: { nome: string }) {
               {vPlanejar.botao}
             </div>
           </div>
-          <Quadros d={ind.dados!} turmas={turmas.dados ?? []} pessoas={pessoas.dados ?? []} remarc={remarc.dados} />
+          <Quadros d={ind.dados!} turmas={turmas.dados ?? []} pessoas={pessoas.dados ?? []} remarc={remarc.dados} mes={mes} />
         </>
       )}
     </Pagina>
@@ -119,14 +123,37 @@ function useVerMais<T>(lista: T[]) {
 type Remarcacoes = { dias: number; total: number; remarcacoes: number; recusas: number; cancelamentos: number; dentro_prazo: number; aprovadas: number; recusadas: number; em_analise: number;
   ranking: { instrutor: string; remarcacoes: number; recusas: number; cancelamentos: number; total: number; turmas: number; ultima: string }[] };
 
-function Numeros({ d, atraso, remarc }: { d: Ind; atraso: number; remarc: Remarcacoes | null }) {
+type Periodo = { mes: string | null; horas_homem: number; turmas: number; presencas: number; ausencias: number };
+
+const nomeMes = (m: string) => { const [a, n] = m.split('-'); return `${['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][Number(n) - 1]}/${a}`; };
+// Os 12 meses até o atual, do mais recente para o mais antigo.
+function mesesDisponiveis() {
+  const [a, m] = hojeISO().slice(0, 7).split('-').map(Number);
+  return Array.from({ length: 12 }, (_, i) => { const d = new Date(a, m - 1 - i, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; });
+}
+
+function FiltroMes({ mes, aoMudar, meses }: { mes: string; aoMudar: (m: string) => void; meses: string[] }) {
+  return (
+    <div className="filtro-mes">
+      <label htmlFor="filtro-mes">Período</label>
+      <select id="filtro-mes" value={mes} onChange={(e) => aoMudar(e.target.value)}>
+        <option value="">Consolidado</option>
+        {meses.map((m) => <option key={m} value={`${m}-01`}>{nomeMes(m)}</option>)}
+      </select>
+      <small>{mes ? 'Hora-homem e remarcações do mês escolhido. Os demais números são a posição de hoje.' : 'Hora-homem de todo o histórico e remarcações dos últimos 12 meses.'}</small>
+    </div>
+  );
+}
+
+function Numeros({ d, atraso, remarc, periodo, mes }: { d: Ind; atraso: number; remarc: Remarcacoes | null; periodo: Periodo | null; mes: string }) {
+  const ref = mes ? `em ${nomeMes(mes.slice(0, 7))}` : '';
   const itens: [string, string | number, string][] = [
-    ['Hora-Homem Total', Math.round(d.horas_homem), 'horas realizadas'],
+    ['Hora-Homem', Math.round(periodo?.horas_homem ?? d.horas_homem), mes ? `horas realizadas ${ref}` : 'horas realizadas, total'],
     ['Realizados / Previstos', `${d.realizados} / ${d.obrigatorios}`, 'treinamentos obrigatórios'],
     ['Pendências Críticas', atraso, 'treinamentos em atraso'],
     ['Colaboradores Ativos', d.colaboradores, 'pessoas'],
   ];
-  if (remarc) itens.push(['Remarcações e Recusas', remarc.total, 'dos instrutores, em 12 meses']);
+  if (remarc) itens.push(['Remarcações e Recusas', remarc.total, mes ? `dos instrutores ${ref}` : 'dos instrutores, em 12 meses']);
   return (
     <div className={itens.length > 4 ? 'cartoes cartoes-5' : 'cartoes'}>
       {itens.map(([r, v, a]) => <div className="cartao" key={r}><span className="cartao-rotulo">{r}</span><strong className="cartao-valor">{v}</strong><span className="cartao-apoio">{a}</span></div>)}
@@ -134,14 +161,13 @@ function Numeros({ d, atraso, remarc }: { d: Ind; atraso: number; remarc: Remarc
   );
 }
 
-function Quadros({ d, turmas, pessoas, remarc }: { d: Ind; turmas: TurmaResumo[]; pessoas: PessoaResumo[]; remarc: Remarcacoes | null }) {
+function Quadros({ d, turmas, pessoas, remarc, mes }: { d: Ind; turmas: TurmaResumo[]; pessoas: PessoaResumo[]; remarc: Remarcacoes | null; mes: string }) {
   const hoje = hojeISO();
   const vProximos = useVerMais(turmas.filter((t) => !fechada(t) && !!t.data && t.data >= hoje && t.etapa !== 'presenca').sort((a, b) => (a.data ?? '').localeCompare(b.data ?? '')));
   const vAtrasados = useVerMais(emAtraso(turmas));
   const porCargo = new Map<string, { pendentes: number; pessoas: number }>();
   pessoas.filter((p) => p.ativo && p.pendentes > 0 && p.cargo).forEach((p) => { const a = porCargo.get(p.cargo!) ?? { pendentes: 0, pessoas: 0 }; porCargo.set(p.cargo!, { pendentes: a.pendentes + Number(p.pendentes), pessoas: a.pessoas + 1 }); });
   const vCargos = useVerMais([...porCargo.entries()].sort((a, b) => b[1].pendentes - a[1].pendentes));
-  const vDeps = useVerMais(d.por_departamento);
   const vMeses = useVerMais(d.por_mes);
   const tabelaTurmas = (l: TurmaResumo[], vazio: string) => (
     <div className="tabela-rolagem"><table className="tabela">
@@ -155,10 +181,8 @@ function Quadros({ d, turmas, pessoas, remarc }: { d: Ind; turmas: TurmaResumo[]
       <section><h2>Treinamentos em Atraso</h2>{tabelaTurmas(vAtrasados.itens, 'Nenhum treinamento em atraso.')}{vAtrasados.botao}</section>
       <section><h2>Cargos com Maior Pendência</h2><div className="tabela-rolagem"><table className="tabela"><thead><tr><th>Cargo</th><th>Pendentes</th><th>Pessoas</th></tr></thead>
         <tbody>{!vCargos.itens.length && <tr><td colSpan={3}>Nenhuma pendência encontrada.</td></tr>}{vCargos.itens.map(([c, v]) => <tr key={c}><td>{c}</td><td>{v.pendentes}</td><td>{v.pessoas}</td></tr>)}</tbody></table></div>{vCargos.botao}</section>
-      <section><h2>Conformidade por Departamento</h2><div className="tabela-rolagem"><table className="tabela"><thead><tr><th>Departamento</th><th>Realizados</th><th>Conformidade</th></tr></thead>
-        <tbody>{vDeps.itens.map((x) => <tr key={x.departamento}><td>{x.departamento}</td><td>{x.realizados} de {x.obrigatorios}</td><td>{pct(x.realizados, x.obrigatorios)}</td></tr>)}</tbody></table></div>{vDeps.botao}</section>
-      {remarc && <section className="painel-largo"><h2>Instrutores que Mais Remarcam ou Recusam</h2><div className="tabela-rolagem"><table className="tabela"><thead><tr><th>Instrutor</th><th>Remarcações</th><th>Recusas</th><th>Cancelamentos</th><th>Total</th><th>Taxa</th></tr></thead>
-        <tbody>{!remarc.ranking.length && <tr><td colSpan={6}>Nenhuma remarcação ou recusa nos últimos 12 meses.</td></tr>}{remarc.ranking.map((x, n) => <tr key={x.instrutor + n}><td>{n + 1}. {x.instrutor}</td><td>{x.remarcacoes}</td><td>{x.recusas}</td><td>{x.cancelamentos}</td><td><strong>{x.total}</strong></td><td>{pct(x.total, x.turmas)}</td></tr>)}</tbody></table></div>
+      {remarc && <section className="painel-largo"><h2>Instrutores que Mais Remarcam ou Recusam{mes ? ` em ${nomeMes(mes.slice(0, 7))}` : ''}</h2><div className="tabela-rolagem"><table className="tabela"><thead><tr><th>Instrutor</th><th>Remarcações</th><th>Recusas</th><th>Cancelamentos</th><th>Total</th><th>Taxa</th></tr></thead>
+        <tbody>{!remarc.ranking.length && <tr><td colSpan={6}>{mes ? `Nenhuma remarcação ou recusa em ${nomeMes(mes.slice(0, 7))}.` : 'Nenhuma remarcação ou recusa nos últimos 12 meses.'}</td></tr>}{remarc.ranking.map((x, n) => <tr key={x.instrutor + n}><td>{n + 1}. {x.instrutor}</td><td>{x.remarcacoes}</td><td>{x.recusas}</td><td>{x.cancelamentos}</td><td><strong>{x.total}</strong></td><td>{pct(x.total, x.turmas)}</td></tr>)}</tbody></table></div>
         <p className="apoio nota-tabela">Taxa: total sobre as turmas enviadas ao instrutor no período. Recusa é a agenda recusada pelo instrutor; cancelamento é o pedido de cancelar feito por ele. {remarc.remarcacoes ? `${remarc.dentro_prazo} das ${remarc.remarcacoes} remarcações foram dentro do prazo.` : ''}</p></section>}
       {!!d.por_mes.length && <section><h2>Últimos 12 Meses</h2><div className="tabela-rolagem"><table className="tabela"><thead><tr><th>Mês</th><th>Turmas</th><th>Presenças</th></tr></thead>
         <tbody>{vMeses.itens.map((x) => <tr key={x.mes}><td>{x.mes.split('-').reverse().join('/')}</td><td>{x.turmas}</td><td>{x.presentes}</td></tr>)}</tbody></table></div>{vMeses.botao}</section>}

@@ -2638,3 +2638,10 @@ select, input, textarea { max-width: 100%; }
 @media (max-width: 760px) { .cartoes.cartoes-5 { grid-template-columns: 1fr 1fr; } }
 .ver-mais { display: inline-block; margin-top: 8px; font-weight: 600; }
 .painel-grade .painel-largo { grid-column: 1 / -1; }
+
+/* Dashboard: filtro de período */
+.filtro-mes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
+.filtro-mes label { font-weight: 600; }
+.filtro-mes select { min-width: 170px; font: inherit; padding: 8px 12px; border: 1px solid var(--linha); border-radius: var(--raio-campo); background: var(--superficie); color: var(--tinta); }
+.filtro-mes select:focus-visible { outline: 2px solid var(--petroleo); outline-offset: 0; }
+.filtro-mes small { color: var(--texto-apoio, #5b6b67); flex: 1 1 260px; }
