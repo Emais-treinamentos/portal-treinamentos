@@ -2636,3 +2636,5 @@ select, input, textarea { max-width: 100%; }
 .nota-tabela { margin: 8px 0 0; font-size: 0.85rem; }
 @media (max-width: 1100px) { .cartoes.cartoes-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .cartoes.cartoes-5 { grid-template-columns: 1fr 1fr; } }
+.ver-mais { display: inline-block; margin-top: 8px; font-weight: 600; }
+.painel-grade .painel-largo { grid-column: 1 / -1; }

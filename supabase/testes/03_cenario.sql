@@ -785,7 +785,14 @@ begin
   v := indicador_remarcacoes(365);
   perform teste.ok('remarcações: total conta as do instrutor', (v->>'total')::int = v_antes + 3);
   perform teste.ok('remarcações: separa dentro do prazo e recusadas', (v->>'dentro_prazo')::int >= 2 and (v->>'recusadas')::int >= 1);
-  perform teste.ok('remarcações: ranking com até 5 e o instrutor no topo', jsonb_array_length(v->'ranking') between 1 and 5 and (v->'ranking'->0->>'remarcacoes')::int >= 3);
+  perform teste.ok('remarcações: ranking com até 5 e o instrutor no topo', jsonb_array_length(v->'ranking') between 1 and 5 and (v->'ranking'->0->>'total')::int >= 3);
+  execute 'reset role';
+  update turmas set status = 'aguardando_instrutor' where id = v_t;
+  perform teste.como('outro.instrutor@example.com');
+  perform responder_agenda(v_t, 'recusar', null, null, 'Férias');
+  perform teste.como('gestao.teste@example.com');
+  v := indicador_remarcacoes(365);
+  perform teste.ok('remarcações: recusa da agenda entra no indicador', (v->>'recusas')::int >= 1 and (v->'ranking'->0->>'recusas')::int >= 1);
   perform teste.como('instrutor.teste@example.com');
   begin perform indicador_remarcacoes(365); perform teste.ok('remarcações: só Gente e Gestão vê', false);
   exception when others then perform teste.ok('remarcações: só Gente e Gestão vê', true); end;

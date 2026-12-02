@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { Pagina, Mensagem } from '../componentes/Pagina';
 import { Carregando } from '../componentes/Carregando';
@@ -54,6 +55,9 @@ function Painel({ nome }: { nome: string }) {
   const pronto = fila.dados && planejar.dados && ind.dados && turmas.dados && pessoas.dados;
   const aguardam = (fila.dados ?? []).filter((i) => ordem.includes(i.grupo)).sort((a, b) => ordem.indexOf(a.grupo) - ordem.indexOf(b.grupo));
   const comInstrutor = (fila.dados ?? []).filter((i) => i.grupo === 'sem_resposta');
+  const vAguardam = useVerMais(aguardam);
+  const vInstrutor = useVerMais(comInstrutor);
+  const vPlanejar = useVerMais(planejar.dados ?? []);
   return (
     <Pagina titulo={`${saudacao()}, ${nome.split(' ')[0]}`} apoio={pronto ? resumo(ind.dados!.vermelho, aguardam.length) : undefined}>
       {erro && <Mensagem tipo="erro">{erro}</Mensagem>}
@@ -66,14 +70,16 @@ function Painel({ nome }: { nome: string }) {
             <div className="inicio-coluna">
               <h2>Quem aguarda você</h2>
               {aguardam.length === 0 && <p className="vazio">Nada pendente. Bom trabalho.</p>}
-              {aguardam.map((i, n) => <Tarefa i={i} key={n} />)}
+              {vAguardam.itens.map((i, n) => <Tarefa i={i} key={n} />)}
+              {vAguardam.botao}
               {comInstrutor.length > 0 && <h2>Aguardando instrutor</h2>}
-              {comInstrutor.map((i, n) => <Tarefa i={i} key={n} />)}
+              {vInstrutor.itens.map((i, n) => <Tarefa i={i} key={n} />)}
+              {vInstrutor.botao}
             </div>
             <div className="inicio-coluna">
               <h2>Pessoas esperando turma</h2>
               {planejar.dados!.length === 0 && <p className="vazio">Ninguém esperando turma.</p>}
-              {planejar.dados!.map((p) => (
+              {vPlanejar.itens.map((p) => (
                 <div className="cartao-pessoa" key={p.treinamento_id}>
                   <span className="cartao-pessoa-texto">
                     <strong>{p.treinamento}</strong>
@@ -83,6 +89,7 @@ function Painel({ nome }: { nome: string }) {
                   <Link to={`/planejar?cargos=${p.cargos.map((c) => c.cargo_id).join(',')}`}>Planejar</Link>
                 </div>
               ))}
+              {vPlanejar.botao}
             </div>
           </div>
           <Quadros d={ind.dados!} turmas={turmas.dados ?? []} pessoas={pessoas.dados ?? []} remarc={remarc.dados} />
@@ -97,9 +104,20 @@ const fechada = (t: TurmaResumo) => ['realizada', 'encerrada', 'cancelada'].incl
 const emAtraso = (l: TurmaResumo[]) => l.filter((t) => !fechada(t) && !!t.data && (t.etapa === 'presenca' || t.data < hojeISO())).sort((a, b) => (a.data ?? '').localeCompare(b.data ?? ''));
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '0%');
 
+// Listas do Dashboard mostram os 10 primeiros; o restante abre em "Ver mais".
+const LIMITE = 10;
+function useVerMais<T>(lista: T[]) {
+  const [aberto, setAberto] = useState(false);
+  const itens = aberto ? lista : lista.slice(0, LIMITE);
+  const botao: ReactNode = lista.length > LIMITE
+    ? <button className="link botao-link ver-mais" type="button" aria-expanded={aberto} onClick={() => setAberto(!aberto)}>{aberto ? 'Ver menos' : `Ver mais (${lista.length - LIMITE})`}</button>
+    : null;
+  return { itens, botao };
+}
+
 // Remarcações feitas pelos instrutores: dentro do prazo (valem na hora) e pedidos de outro horário a Gente e Gestão.
-type Remarcacoes = { dias: number; total: number; dentro_prazo: number; aprovadas: number; recusadas: number; em_analise: number;
-  ranking: { instrutor: string; remarcacoes: number; turmas: number; ultima: string }[] };
+type Remarcacoes = { dias: number; total: number; remarcacoes: number; recusas: number; cancelamentos: number; dentro_prazo: number; aprovadas: number; recusadas: number; em_analise: number;
+  ranking: { instrutor: string; remarcacoes: number; recusas: number; cancelamentos: number; total: number; turmas: number; ultima: string }[] };
 
 function Numeros({ d, atraso, remarc }: { d: Ind; atraso: number; remarc: Remarcacoes | null }) {
   const itens: [string, string | number, string][] = [
@@ -108,7 +126,7 @@ function Numeros({ d, atraso, remarc }: { d: Ind; atraso: number; remarc: Remarc
     ['Pendências Críticas', atraso, 'treinamentos em atraso'],
     ['Colaboradores Ativos', d.colaboradores, 'pessoas'],
   ];
-  if (remarc) itens.push(['Remarcações', remarc.total, 'nos últimos 12 meses']);
+  if (remarc) itens.push(['Remarcações e Recusas', remarc.total, 'dos instrutores, em 12 meses']);
   return (
     <div className={itens.length > 4 ? 'cartoes cartoes-5' : 'cartoes'}>
       {itens.map(([r, v, a]) => <div className="cartao" key={r}><span className="cartao-rotulo">{r}</span><strong className="cartao-valor">{v}</strong><span className="cartao-apoio">{a}</span></div>)}
@@ -118,11 +136,13 @@ function Numeros({ d, atraso, remarc }: { d: Ind; atraso: number; remarc: Remarc
 
 function Quadros({ d, turmas, pessoas, remarc }: { d: Ind; turmas: TurmaResumo[]; pessoas: PessoaResumo[]; remarc: Remarcacoes | null }) {
   const hoje = hojeISO();
-  const proximos = turmas.filter((t) => !fechada(t) && !!t.data && t.data >= hoje && t.etapa !== 'presenca').sort((a, b) => (a.data ?? '').localeCompare(b.data ?? '')).slice(0, 5);
-  const atrasados = emAtraso(turmas).slice(0, 5);
+  const vProximos = useVerMais(turmas.filter((t) => !fechada(t) && !!t.data && t.data >= hoje && t.etapa !== 'presenca').sort((a, b) => (a.data ?? '').localeCompare(b.data ?? '')));
+  const vAtrasados = useVerMais(emAtraso(turmas));
   const porCargo = new Map<string, { pendentes: number; pessoas: number }>();
   pessoas.filter((p) => p.ativo && p.pendentes > 0 && p.cargo).forEach((p) => { const a = porCargo.get(p.cargo!) ?? { pendentes: 0, pessoas: 0 }; porCargo.set(p.cargo!, { pendentes: a.pendentes + Number(p.pendentes), pessoas: a.pessoas + 1 }); });
-  const cargos = [...porCargo.entries()].sort((a, b) => b[1].pendentes - a[1].pendentes).slice(0, 10);
+  const vCargos = useVerMais([...porCargo.entries()].sort((a, b) => b[1].pendentes - a[1].pendentes));
+  const vDeps = useVerMais(d.por_departamento);
+  const vMeses = useVerMais(d.por_mes);
   const tabelaTurmas = (l: TurmaResumo[], vazio: string) => (
     <div className="tabela-rolagem"><table className="tabela">
       <thead><tr><th>Treinamento</th><th>Data</th><th>Status</th></tr></thead>
@@ -131,17 +151,17 @@ function Quadros({ d, turmas, pessoas, remarc }: { d: Ind; turmas: TurmaResumo[]
   );
   return (
     <div className="painel-grade">
-      <section><h2>Próximos Treinamentos</h2>{tabelaTurmas(proximos, 'Nenhum treinamento futuro agendado.')}</section>
-      <section><h2>Treinamentos em Atraso</h2>{tabelaTurmas(atrasados, 'Nenhum treinamento em atraso.')}</section>
+      <section><h2>Próximos Treinamentos</h2>{tabelaTurmas(vProximos.itens, 'Nenhum treinamento futuro agendado.')}{vProximos.botao}</section>
+      <section><h2>Treinamentos em Atraso</h2>{tabelaTurmas(vAtrasados.itens, 'Nenhum treinamento em atraso.')}{vAtrasados.botao}</section>
       <section><h2>Cargos com Maior Pendência</h2><div className="tabela-rolagem"><table className="tabela"><thead><tr><th>Cargo</th><th>Pendentes</th><th>Pessoas</th></tr></thead>
-        <tbody>{!cargos.length && <tr><td colSpan={3}>Nenhuma pendência encontrada.</td></tr>}{cargos.map(([c, v]) => <tr key={c}><td>{c}</td><td>{v.pendentes}</td><td>{v.pessoas}</td></tr>)}</tbody></table></div></section>
+        <tbody>{!vCargos.itens.length && <tr><td colSpan={3}>Nenhuma pendência encontrada.</td></tr>}{vCargos.itens.map(([c, v]) => <tr key={c}><td>{c}</td><td>{v.pendentes}</td><td>{v.pessoas}</td></tr>)}</tbody></table></div>{vCargos.botao}</section>
       <section><h2>Conformidade por Departamento</h2><div className="tabela-rolagem"><table className="tabela"><thead><tr><th>Departamento</th><th>Realizados</th><th>Conformidade</th></tr></thead>
-        <tbody>{d.por_departamento.map((x) => <tr key={x.departamento}><td>{x.departamento}</td><td>{x.realizados} de {x.obrigatorios}</td><td>{pct(x.realizados, x.obrigatorios)}</td></tr>)}</tbody></table></div></section>
-      {remarc && <section><h2>Instrutores que Mais Remarcam</h2><div className="tabela-rolagem"><table className="tabela"><thead><tr><th>Instrutor</th><th>Remarcações</th><th>Turmas</th><th>Taxa</th></tr></thead>
-        <tbody>{!remarc.ranking.length && <tr><td colSpan={4}>Nenhuma remarcação nos últimos 12 meses.</td></tr>}{remarc.ranking.map((x, n) => <tr key={x.instrutor + n}><td>{n + 1}. {x.instrutor}</td><td>{x.remarcacoes}</td><td>{x.turmas}</td><td>{pct(x.remarcacoes, x.turmas)}</td></tr>)}</tbody></table></div>
-        <p className="apoio nota-tabela">Taxa: remarcações sobre as turmas enviadas ao instrutor no período. {remarc.dentro_prazo} das {remarc.total} remarcações foram feitas dentro do prazo. {remarc.aprovadas + remarc.recusadas + remarc.em_analise > 0 ? `Pedidos a Gente e Gestão: ${remarc.aprovadas} aprovados, ${remarc.recusadas} recusados, ${remarc.em_analise} em análise.` : ''}</p></section>}
+        <tbody>{vDeps.itens.map((x) => <tr key={x.departamento}><td>{x.departamento}</td><td>{x.realizados} de {x.obrigatorios}</td><td>{pct(x.realizados, x.obrigatorios)}</td></tr>)}</tbody></table></div>{vDeps.botao}</section>
+      {remarc && <section className="painel-largo"><h2>Instrutores que Mais Remarcam ou Recusam</h2><div className="tabela-rolagem"><table className="tabela"><thead><tr><th>Instrutor</th><th>Remarcações</th><th>Recusas</th><th>Cancelamentos</th><th>Total</th><th>Taxa</th></tr></thead>
+        <tbody>{!remarc.ranking.length && <tr><td colSpan={6}>Nenhuma remarcação ou recusa nos últimos 12 meses.</td></tr>}{remarc.ranking.map((x, n) => <tr key={x.instrutor + n}><td>{n + 1}. {x.instrutor}</td><td>{x.remarcacoes}</td><td>{x.recusas}</td><td>{x.cancelamentos}</td><td><strong>{x.total}</strong></td><td>{pct(x.total, x.turmas)}</td></tr>)}</tbody></table></div>
+        <p className="apoio nota-tabela">Taxa: total sobre as turmas enviadas ao instrutor no período. Recusa é a agenda recusada pelo instrutor; cancelamento é o pedido de cancelar feito por ele. {remarc.remarcacoes ? `${remarc.dentro_prazo} das ${remarc.remarcacoes} remarcações foram dentro do prazo.` : ''}</p></section>}
       {!!d.por_mes.length && <section><h2>Últimos 12 Meses</h2><div className="tabela-rolagem"><table className="tabela"><thead><tr><th>Mês</th><th>Turmas</th><th>Presenças</th></tr></thead>
-        <tbody>{d.por_mes.map((x) => <tr key={x.mes}><td>{x.mes.split('-').reverse().join('/')}</td><td>{x.turmas}</td><td>{x.presentes}</td></tr>)}</tbody></table></div></section>}
+        <tbody>{vMeses.itens.map((x) => <tr key={x.mes}><td>{x.mes.split('-').reverse().join('/')}</td><td>{x.turmas}</td><td>{x.presentes}</td></tr>)}</tbody></table></div>{vMeses.botao}</section>}
     </div>
   );
 }
