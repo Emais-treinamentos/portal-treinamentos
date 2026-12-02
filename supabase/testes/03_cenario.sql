@@ -813,3 +813,25 @@ begin
   perform teste.ok('filtro de mês: remarcações do mês atual contam', (indicador_remarcacoes(365, app.hoje())->>'total')::int >= 1);
   execute 'reset role';
 end $x$;
+
+-- Turma do Teams: marcar presença não tira ninguém do convite do Outlook
+do $x$
+declare v_t uuid; v_tr uuid; v_c uuid;
+begin
+  execute 'reset role';
+  select id into v_tr from treinamentos where ativo order by nome limit 1;
+  select id into v_c from colaboradores where nome = 'Clara Teste';
+  insert into turmas (treinamento_id, status, data, hora_inicio, hora_opcao_1, sala, instrutor_email, convite_enviado_em, outlook_evento_id, outlook_online, outlook_conta)
+  values (v_tr, 'convite_enviado', app.hoje(), (now() at time zone 'America/Sao_Paulo' - interval '1 hour')::time, (now() at time zone 'America/Sao_Paulo' - interval '1 hour')::time,
+          'Online (Teams)', 'outro.instrutor@example.com', now() - interval '2 days', 'EVT-P', true, 'me') returning id into v_t;
+  insert into turma_participantes (turma_id, colaborador_id, cargo_na_data_id, origem) select v_t, v_c, cargo_id, 'manual' from colaboradores where id = v_c;
+  update calendario_eventos set status = 'descartado' where turma_id = v_t;
+  update turma_participantes set situacao = 'presente' where turma_id = v_t and colaborador_id = v_c;
+  perform teste.ok('Teams: marcar presença não atualiza o convite', not exists (select 1 from calendario_eventos where turma_id = v_t and status = 'pendente'));
+  update turmas set status = 'realizada' where id = v_t;
+  perform teste.ok('Teams: concluir a turma não mexe no convite', not exists (select 1 from calendario_eventos where turma_id = v_t and status = 'pendente'));
+  insert into calendario_eventos (turma_id, acao) values (v_t, 'atualizar');
+  perform calendario_para_processar(50);
+  perform teste.ok('Teams: atualização velha de turma que já começou é descartada', not exists (select 1 from calendario_eventos where turma_id = v_t and status in ('pendente', 'processando')));
+  delete from turmas where id = v_t;
+end $x$;
