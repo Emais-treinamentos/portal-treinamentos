@@ -5,7 +5,10 @@ import { useSessao } from '../lib/sessao';
 import { Moldura } from '../componentes/Moldura';
 import { Carregando } from '../componentes/Carregando';
 
-const TAMANHO_MINIMO = 8;
+// Mesma regra configurada no Supabase (Authentication > Email): 10 caracteres, com letras e números.
+const TAMANHO_MINIMO = 10;
+const temLetra = (s: string) => /[A-Za-zÀ-ÿ]/.test(s);
+const temNumero = (s: string) => /[0-9]/.test(s);
 
 export function NovaSenha() {
   const { situacao, sessao, concluirRecuperacao } = useSessao();
@@ -32,11 +35,13 @@ export function NovaSenha() {
   }
 
   const curta = senha.length > 0 && senha.length < TAMANHO_MINIMO;
+  const semMistura = senha.length > 0 && !(temLetra(senha) && temNumero(senha));
+  const valida = senha.length >= TAMANHO_MINIMO && temLetra(senha) && temNumero(senha);
   const diferente = confirmacao.length > 0 && confirmacao !== senha;
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
-    if (senha.length < TAMANHO_MINIMO || senha !== confirmacao) return;
+    if (!valida || senha !== confirmacao) return;
     setErro(null);
     setSalvando(true);
     const { error } = await supabase.auth.updateUser({ password: senha });
@@ -53,7 +58,7 @@ export function NovaSenha() {
     <Moldura>
       <form className="formulario" onSubmit={salvar} noValidate>
         <h1>Crie sua senha</h1>
-        <p className="apoio">Acesso de {sessao.user.email}. Use pelo menos {TAMANHO_MINIMO} caracteres.</p>
+        <p className="apoio">Acesso de {sessao.user.email}. Use pelo menos {TAMANHO_MINIMO} caracteres, com letras e números.</p>
 
         <label className="campo">
           <span>Nova senha</span>
@@ -61,10 +66,11 @@ export function NovaSenha() {
             type="password"
             autoComplete="new-password"
             value={senha}
-            aria-invalid={curta}
+            aria-invalid={curta || semMistura}
             onChange={(e) => setSenha(e.target.value)}
           />
           {curta && <small className="campo-erro">Faltam {TAMANHO_MINIMO - senha.length} caracteres.</small>}
+          {!curta && semMistura && <small className="campo-erro">Use letras e números juntos.</small>}
         </label>
 
         <label className="campo">
@@ -84,7 +90,7 @@ export function NovaSenha() {
         <button
           className="botao"
           type="submit"
-          disabled={salvando || senha.length < TAMANHO_MINIMO || senha !== confirmacao}
+          disabled={salvando || !valida || senha !== confirmacao}
         >
           {salvando ? 'Salvando' : 'Salvar senha'}
         </button>
