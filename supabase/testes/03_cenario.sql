@@ -244,6 +244,7 @@ begin
   perform notificacoes_para_envio(500);
   select count(*) into v_n from notificacoes where tipo = 'lembrete_1h' and turma_id = v_t;
   perform teste.ok('lembrete não repete', v_n = 1);
+  update notificacoes set reservado_em = null; -- simula o fim da execução anterior do n8n
   select x into v_e from jsonb_array_elements(notificacoes_para_envio(500)) x where x->>'tipo' = 'lembrete_1h' limit 1;
   perform teste.ok('e-mail traz treinamento no assunto', v_e->>'assunto' like 'Lembrete de % às %');
   perform teste.ok('e-mail traz participantes', exists (select 1 from turma_participantes p join colaboradores c on c.id = p.colaborador_id where p.turma_id = v_t and v_e->>'corpo_html' like '%' || c.nome || '%'));
@@ -835,3 +836,50 @@ begin
   perform teste.ok('Teams: atualização velha de turma que já começou é descartada', not exists (select 1 from calendario_eventos where turma_id = v_t and status in ('pendente', 'processando')));
   delete from turmas where id = v_t;
 end $x$;
+
+-- n8n só roda quando há trabalho
+insert into vault.secrets values ('n8n_url_emails', 'https://n8n.exemplo/webhook/emails'), ('n8n_url_calendario', 'https://n8n.exemplo/webhook/calendario'), ('n8n_chave_aviso', 'chave-teste');
+update notificacoes set status = 'cancelada' where status in ('pendente', 'erro');
+update calendario_eventos set status = 'descartado' where status in ('pendente', 'processando');
+delete from net.chamadas;
+select teste.ok('fila vazia: verificação não chama o n8n', (select app.verificar_filas() = '{"emails": false, "calendario": false}'::jsonb) and not exists (select 1 from net.chamadas));
+do $x$
+declare v_e jsonb; v_id uuid; v_n integer;
+begin
+  insert into notificacoes (tipo, destinatario) values ('acesso_portal', 'x1@example.com');
+  insert into notificacoes (tipo, destinatario) values ('acesso_portal', 'x2@example.com');
+  perform teste.ok('vários e-mails na mesma ação: um aviso só', (select count(*) from net.chamadas) = 1);
+  perform teste.ok('aviso vai para o fluxo de e-mails com a chave', exists (select 1 from net.chamadas where url like '%/emails' and headers->>'x-portal-chave' = 'chave-teste'));
+end $x$;
+do $x$
+declare v_e jsonb; v_id uuid; v_n integer;
+begin
+  delete from net.chamadas;
+  update notificacoes set status = 'pendente' where destinatario like 'x_@example.com';
+  insert into notificacoes (tipo, destinatario, status) values ('acesso_portal', 'x3@example.com', 'cancelada');
+  update notificacoes set erro = 'nada' where destinatario = 'x3@example.com';
+  perform teste.ok('sem nada novo pendente não avisa', not exists (select 1 from net.chamadas));
+  with a as (insert into auth.users (id, email) select gen_random_uuid(), 'x' || g || '@example.com' from generate_series(1, 2) g returning id, email)
+  insert into usuarios (id, email, nome, perfil, ativo) select id, email, upper(email), 'colaborador', true from a;
+  v_e := notificacoes_para_envio(50);
+  select count(*) into v_n from jsonb_array_elements(v_e) x where x->>'destinatario' like 'x_@example.com';
+  perform teste.ok('fila entrega os e-mails pendentes', v_n = 2);
+  perform teste.ok('segunda execução ao mesmo tempo não pega os mesmos', jsonb_array_length(notificacoes_para_envio(50)) = 0);
+  perform teste.ok('verificação não avisa o que está reservado', (app.verificar_filas()->>'emails')::boolean = false);
+  select (x->>'id')::uuid into v_id from jsonb_array_elements(v_e) x limit 1;
+  perform registrar_envio(v_id, false, 'falhou');
+  perform teste.ok('erro libera para nova tentativa', (select reservado_em is null from notificacoes where id = v_id) and (app.verificar_filas()->>'emails')::boolean);
+  update notificacoes set reservado_em = now() - interval '20 minutes' where destinatario like 'x_@example.com' and status = 'pendente';
+  perform teste.ok('reserva esquecida volta para a fila depois de 15 minutos', jsonb_array_length(notificacoes_para_envio(50)) = 2);
+  update notificacoes set status = 'cancelada' where destinatario like 'x_@example.com';
+end $x$;
+do $x$
+declare v_t uuid;
+begin
+  delete from net.chamadas;
+  select id into v_t from turmas limit 1;
+  insert into calendario_eventos (turma_id, acao) values (v_t, 'criar');
+  perform teste.ok('pedido de Outlook avisa o fluxo do calendário', exists (select 1 from net.chamadas where url like '%/calendario'));
+  update calendario_eventos set status = 'descartado' where turma_id = v_t and status = 'pendente';
+end $x$;
+select teste.ok('aviso que falha não trava o portal', (select count(*) from (select app.avisar_n8n('nao_existe')) z) = 1);
