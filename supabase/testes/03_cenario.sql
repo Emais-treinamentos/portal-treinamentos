@@ -868,6 +868,7 @@ begin
   perform teste.ok('verificação não avisa o que está reservado', (app.verificar_filas()->>'emails')::boolean = false);
   select (x->>'id')::uuid into v_id from jsonb_array_elements(v_e) x limit 1;
   perform registrar_envio(v_id, false, 'falhou');
+  delete from app.avisos_n8n;
   perform teste.ok('erro libera para nova tentativa', (select reservado_em is null from notificacoes where id = v_id) and (app.verificar_filas()->>'emails')::boolean);
   update notificacoes set reservado_em = now() - interval '20 minutes' where destinatario like 'x_@example.com' and status = 'pendente';
   perform teste.ok('reserva esquecida volta para a fila depois de 15 minutos', jsonb_array_length(notificacoes_para_envio(50)) = 2);
@@ -883,3 +884,16 @@ begin
   update calendario_eventos set status = 'descartado' where turma_id = v_t and status = 'pendente';
 end $x$;
 select teste.ok('aviso que falha não trava o portal', (select count(*) from (select app.avisar_n8n('nao_existe')) z) = 1);
+
+-- Fila parada não chama o n8n a cada 10 minutos
+do $x$
+begin
+  delete from net.chamadas; delete from app.avisos_n8n;
+  insert into notificacoes (tipo, destinatario) values ('acesso_portal', 'parado@example.com');
+  perform teste.ok('item novo avisa na hora', (select count(*) from net.chamadas) = 1);
+end $x$;
+select teste.ok('fila parada: conferência não insiste antes de 1 hora', (app.verificar_filas()->>'emails')::boolean = false and (select count(*) from net.chamadas) = 1);
+update app.avisos_n8n set ultimo_em = now() - interval '61 minutes';
+select teste.ok('fila parada: conferência insiste depois de 1 hora', (app.verificar_filas()->>'emails')::boolean);
+select teste.ok('fila parada: um aviso a mais, não vários', (select count(*) from net.chamadas) = 2);
+update notificacoes set status = 'cancelada' where destinatario = 'parado@example.com';
