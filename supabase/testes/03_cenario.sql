@@ -842,7 +842,7 @@ insert into vault.secrets values ('n8n_url_emails', 'https://n8n.exemplo/webhook
 update notificacoes set status = 'cancelada' where status in ('pendente', 'erro');
 update calendario_eventos set status = 'descartado' where status in ('pendente', 'processando');
 delete from net.chamadas;
-select teste.ok('fila vazia: verificação não chama o n8n', (select app.verificar_filas() = '{"emails": false, "calendario": false}'::jsonb) and not exists (select 1 from net.chamadas));
+select teste.ok('fila vazia: rodada das 8h não chama o n8n', (select app.insistir_filas() = '{"emails": false, "calendario": false}'::jsonb) and not exists (select 1 from net.chamadas));
 do $x$
 declare v_e jsonb; v_id uuid; v_n integer;
 begin
@@ -865,11 +865,11 @@ begin
   select count(*) into v_n from jsonb_array_elements(v_e) x where x->>'destinatario' like 'x_@example.com';
   perform teste.ok('fila entrega os e-mails pendentes', v_n = 2);
   perform teste.ok('segunda execução ao mesmo tempo não pega os mesmos', jsonb_array_length(notificacoes_para_envio(50)) = 0);
-  perform teste.ok('verificação não avisa o que está reservado', (app.verificar_filas()->>'emails')::boolean = false);
+  perform teste.ok('rodada das 8h não avisa o que está reservado', (app.insistir_filas()->>'emails')::boolean = false);
   select (x->>'id')::uuid into v_id from jsonb_array_elements(v_e) x limit 1;
   perform registrar_envio(v_id, false, 'falhou');
   delete from app.avisos_n8n;
-  perform teste.ok('erro libera para nova tentativa', (select reservado_em is null from notificacoes where id = v_id) and (app.verificar_filas()->>'emails')::boolean);
+  perform teste.ok('erro libera para nova tentativa', (select reservado_em is null from notificacoes where id = v_id) and (app.insistir_filas()->>'emails')::boolean);
   update notificacoes set reservado_em = now() - interval '20 minutes' where destinatario like 'x_@example.com' and status = 'pendente';
   perform teste.ok('reserva esquecida volta para a fila depois de 15 minutos', jsonb_array_length(notificacoes_para_envio(50)) = 2);
   update notificacoes set status = 'cancelada' where destinatario like 'x_@example.com';
@@ -892,8 +892,8 @@ begin
   insert into notificacoes (tipo, destinatario) values ('acesso_portal', 'parado@example.com');
   perform teste.ok('item novo avisa na hora', (select count(*) from net.chamadas) = 1);
 end $x$;
-select teste.ok('fila parada: conferência não insiste antes de 1 hora', (app.verificar_filas()->>'emails')::boolean = false and (select count(*) from net.chamadas) = 1);
-update app.avisos_n8n set ultimo_em = now() - interval '61 minutes';
-select teste.ok('fila parada: conferência insiste depois de 1 hora', (app.verificar_filas()->>'emails')::boolean);
-select teste.ok('fila parada: um aviso a mais, não vários', (select count(*) from net.chamadas) = 2);
+select app.verificar_filas();
+select teste.ok('fila parada: conferência de 10 minutos não chama o n8n', (select count(*) from net.chamadas) = 1);
+select app.insistir_filas();
+select teste.ok('fila parada: rodada das 8h chama uma vez', (select count(*) from net.chamadas) = 2);
 update notificacoes set status = 'cancelada' where destinatario = 'parado@example.com';
